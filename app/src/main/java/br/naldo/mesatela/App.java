@@ -21,6 +21,7 @@ public class App extends Application {
 
     SharedPreferences prefs;
     ScreenControl screen;
+    PenController pen;
     final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
@@ -42,6 +43,7 @@ public class App extends Application {
         }
         prefs = getSharedPreferences("mesatela", MODE_PRIVATE);
         screen = new ScreenControl(this, prefs);
+        pen = new PenController(this);
         // O processo morreu no meio de um teste: desfaz.
         if (prefs.getBoolean("pending", false)) reset(null);
         if (android.os.Process.myUid() == getApplicationInfo().uid) {
@@ -88,6 +90,12 @@ public class App extends Application {
                     ? "Mesa desconectada: tela no tamanho original." : err);
             return;
         }
+        if (prefs.getBoolean("pen_on", false)) {
+            // Com a correção ligada, a resolução não precisa mudar.
+            if (!pen.active && ScreenControl.shizukuAllowed())
+                pen.start(err -> lastMessage = err == null ? "Mesa conectada: correção ligada." : err);
+            return;
+        }
         if (t.descriptor.equals(handled)) return;
         if (!t.hasSize()) {
             handled = t.descriptor;
@@ -120,9 +128,9 @@ public class App extends Application {
 
     void changed() { if (onChange != null) onChange.run(); }
 
-    private interface Work { void run() throws ScreenControl.ScreenException; }
+    interface Work { void run() throws ScreenControl.ScreenException; }
 
-    private void background(Work work, Done cb) {
+    void background(Work work, Done cb) {
         io.execute(() -> {
             String error = null;
             try { work.run(); }

@@ -16,6 +16,13 @@ Muda a resolução do Android para a proporção da mesa digitalizadora.
 
 O botão **Tablet Scale** das Configurações rápidas liga e desliga a resolução salva.
 
+## Corrigir direção e área da caneta
+1. Com a mesa conectada e o Shizuku ligado, toque em **Ligar correção**.
+2. Toque em **Calibrar** e encoste a caneta nos três cantos pedidos.
+3. Desenhe em qualquer app. A pressão continua funcionando.
+
+Se algo der errado, desconecte a mesa ou toque em **Desligar** na notificação: ela volta ao modo normal.
+
 ## Emergência
 - Volume para baixo durante o teste desfaz a troca.
 - Pelo PC: `adb shell wm size reset` e `adb shell wm density reset`.

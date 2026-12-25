@@ -7,7 +7,32 @@ import java.io.InputStream;
 public class ShellService extends IShell.Stub {
     public ShellService() {}
 
+    private PenReader reader;
+
     @Override public void destroy() { System.exit(0); }
+
+    @Override public synchronized String penOpen(IPenCallback cb) {
+        penClose();
+        String r = exec(new String[]{"getevent", "-lp"});
+        GeteventParser.Pen pen = GeteventParser.pen(r);
+        if (pen == null || pen.path.isEmpty())
+            return "!Nenhuma caneta encontrada. Conecte a mesa pelo adaptador OTG e tente de novo.";
+        try { reader = new PenReader(pen, cb); }
+        catch (Throwable t) {
+            Throwable c = t.getCause() == null ? t : t.getCause();
+            return "!Não consegui assumir o controle da mesa: " + c.getMessage();
+        }
+        return r;
+    }
+
+    @Override public synchronized void penMap(float[] map) { if (reader != null) reader.setMap(map); }
+
+    @Override public synchronized void penCalibrate(boolean on) { if (reader != null) reader.setCalibrating(on); }
+
+    @Override public synchronized void penClose() {
+        if (reader != null) reader.closeAndWait();
+        reader = null;
+    }
 
     /** Devolve "código de saída\ntexto". */
     @Override public String exec(String[] cmd) {

@@ -27,6 +27,9 @@ final class ScreenControl {
     private static final String TAG = "TabletScale";
     private static final String DENSITY_BEFORE = "density_before";
     private static final int USER_CURRENT = -2;
+    static final String MIUI_HINT = "O sistema recusou. Em Xiaomi/Redmi, ligue \"Depuração USB "
+            + "(configurações de segurança)\" nas Opções do desenvolvedor, "
+            + "reinicie o Shizuku e tente de novo.";
 
     static final class ScreenException extends Exception {
         ScreenException(String m) { super(m); }
@@ -138,7 +141,7 @@ final class ScreenControl {
         try {
             Shizuku.bindUserService(new Shizuku.UserServiceArgs(
                     new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
-                    .daemon(false).processNameSuffix("shell").debuggable(false).version(1), conn);
+                    .daemon(false).processNameSuffix("shell").debuggable(false).version(3), conn);
             latch.await(15, TimeUnit.SECONDS);
         } catch (Throwable t) {
             throw new ScreenException("Falha ao falar com o Shizuku: " + t.getMessage());
@@ -159,13 +162,18 @@ final class ScreenControl {
         String text = r.substring(nl + 1);
         if (!r.startsWith("0\n") || text.contains("Exception")) {
             if (text.contains("SecurityException"))
-                throw new ScreenException("O sistema recusou. Em Xiaomi/Redmi, ligue \"Depuração USB "
-                        + "(configurações de segurança)\" nas Opções do desenvolvedor, "
-                        + "reinicie o Shizuku e tente de novo.");
+                throw new ScreenException(MIUI_HINT);
             throw new ScreenException("Erro do sistema: "
                     + (text.length() > 300 ? text.substring(0, 300) : text));
         }
         return text;
+    }
+
+    IShell service() throws ScreenException { return connect(); }
+
+    /** Libera o cursor por cima dos outros apps. */
+    void allowOverlay() throws ScreenException {
+        sh("appops", "set", ctx.getPackageName(), "SYSTEM_ALERT_WINDOW", "allow");
     }
 
     /** Dispositivos de entrada como o kernel os vê. */

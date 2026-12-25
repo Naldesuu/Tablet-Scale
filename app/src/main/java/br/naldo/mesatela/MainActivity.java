@@ -27,14 +27,18 @@ public class MainActivity extends Activity {
     private TextView sizeText, accessText, message, countdown;
     private Button accessButton, applyButton, resetButton;
     private LinearLayout confirmBar;
-    private boolean busy, filling;
+    private boolean busy, filling, penAfterPermission;
+    private TextView penText;
+    private Button penButton, calibrateButton, turnButton, ratioButton, alignButton;
 
-    private final Shizuku.OnBinderReceivedListener binderOn = () -> runOnUiThread(this::refresh);
+    private final Shizuku.OnBinderReceivedListener binderOn = () -> runOnUiThread(() -> { refresh(); app.scheduleAuto(); });
     private final Shizuku.OnBinderDeadListener binderOff = () -> runOnUiThread(this::refresh);
     private final Shizuku.OnRequestPermissionResultListener permission =
             (code, result) -> runOnUiThread(() -> {
                 refresh();
-                if (ScreenControl.shizukuAllowed()) grant();
+                if (!ScreenControl.shizukuAllowed()) return;
+                if (penAfterPermission) { penAfterPermission = false; startPen(); }
+                else grant();
             });
 
     @Override protected void onCreate(Bundle b) {
@@ -118,8 +122,32 @@ public class MainActivity extends Activity {
         access.addView(accessButton, Ui.row(this, 12));
         col.addView(access, Ui.row(this, 16));
 
+        LinearLayout penCard = Ui.card(this);
+        penCard.addView(Ui.text(this, "Corrigir a caneta", 19, Ui.TEXT));
+        penText = Ui.text(this, "", 14, Ui.DIM);
+        penCard.addView(penText, Ui.row(this, 4));
+        penButton = Ui.button(this, "", true, v -> penClick());
+        penCard.addView(penButton, Ui.row(this, 12));
+        LinearLayout r1 = new LinearLayout(this);
+        calibrateButton = Ui.button(this, "Calibrar", false,
+                v -> startActivity(new Intent(this, CalibrateActivity.class)));
+        turnButton = Ui.button(this, "Girar 90°", false, v -> app.pen.turn());
+        r1.addView(calibrateButton, Ui.cell(this, true));
+        r1.addView(turnButton, Ui.cell(this, false));
+        penCard.addView(r1, Ui.row(this, 8));
+        ratioButton = Ui.button(this, "", false, v -> { app.pen.setKeepRatio(!app.pen.keepsRatio()); refresh(); });
+        penCard.addView(ratioButton, Ui.row(this, 8));
+        alignButton = Ui.button(this, "", false, v -> { app.pen.setAlign((app.pen.align() + 1) % 3); refresh(); });
+        penCard.addView(alignButton, Ui.row(this, 8));
+        message = Ui.text(this, "", 14, Ui.ACCENT);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        penCard.addView(message, Ui.row(this, 10));
+        col.addView(penCard, Ui.row(this, 12));
+
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "Área ativa da mesa (cm)", 17, Ui.TEXT));
+        card.addView(Ui.text(this, "Mudar a resolução", 19, Ui.TEXT));
+        card.addView(Ui.text(this, "Alternativa sem Shizuku ligado. Corrige só a proporção.", 14, Ui.DIM));
+        card.addView(Ui.text(this, "Área ativa da mesa (cm)", 17, Ui.TEXT), Ui.row(this, 16));
         card.addView(Ui.text(this, "Largura e altura da parte onde a caneta funciona.", 13, Ui.DIM));
         tabletW = field(app.prefs.getString("tablet_w", "16"), true, "Largura da mesa em centímetros");
         tabletH = field(app.prefs.getString("tablet_h", "10"), true, "Altura da mesa em centímetros");
@@ -151,9 +179,6 @@ public class MainActivity extends Activity {
         card.addView(applyButton, Ui.row(this, 16));
         resetButton = Ui.button(this, "Voltar ao normal", false, v -> doReset());
         card.addView(resetButton, Ui.row(this, 8));
-        message = Ui.text(this, "", 14, Ui.ACCENT);
-        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        card.addView(message, Ui.row(this, 10));
         col.addView(card, Ui.row(this, 12));
 
         col.addView(Ui.button(this, "Medir alcance da caneta", false,
@@ -257,7 +282,32 @@ public class MainActivity extends Activity {
                 .putString("tablet_h", tabletH.getText().toString()).apply();
     }
 
+    private void penClick() {
+        if (app.pen.active) {
+            app.pen.stopByUser();
+            say("Correção desligada.");
+        } else if (!ScreenControl.shizukuAllowed()) {
+            penAfterPermission = ScreenControl.shizukuRunning();
+            accessClick();
+        } else startPen();
+    }
+
+    private void startPen() {
+        busy = true;
+        say("Ligando…");
+        app.pen.start(err -> {
+            busy = false;
+            if (err != null) say(err);
+            else say(android.provider.Settings.canDrawOverlays(this)
+                    ? "Ligada. Se a direção estiver errada, toque em Calibrar."
+                    : "Ligada, mas sem cursor. Permita \"Sobrepor a outros apps\" para o Tablet Scale nas "
+                            + "configurações do Android e ligue de novo.");
+        });
+        refresh();
+    }
+
     private void doApply() {
+        if (app.pen.active) { say("Desligue a correção da caneta antes de mudar a resolução."); return; }
         int w = (int) number(pxW), h = (int) number(pxH);
         Point p = app.screen.physical();
         String bad = Fit.problem(p.x, p.y, w, h);
@@ -315,14 +365,25 @@ public class MainActivity extends Activity {
         boolean ok = app.screen.hasPermanentAccess();
         accessButton.setVisibility(ok ? View.GONE : View.VISIBLE);
         if (ok) {
-            accessText.setText("Acesso liberado. O Shizuku pode ficar desligado.");
+            accessText.setText("Resolução liberada. O Shizuku só precisa ficar ligado para corrigir a caneta.");
         } else if (!ScreenControl.shizukuRunning()) {
-            accessText.setText("O Shizuku não está rodando. Ele só é necessário uma vez, para liberar o acesso.");
+            accessText.setText("O Shizuku não está rodando. Inicie o serviço para usar o app.");
             accessButton.setText("Abrir Shizuku");
         } else {
-            accessText.setText("Shizuku encontrado. Libere o acesso uma vez e ele não será mais necessário.");
+            accessText.setText("Shizuku encontrado. Falta liberar o acesso.");
             accessButton.setText("Liberar acesso");
         }
+        boolean pen = app.pen.active;
+        penText.setText(pen ? "Ligada: " + app.pen.name()
+                : "Acerta a direção, a área e a proporção em qualquer app, mantendo a pressão. "
+                        + "O Shizuku precisa ficar ligado.");
+        penButton.setText(pen ? "Desligar" : "Ligar correção");
+        penButton.setEnabled(!busy && !testing);
+        ratioButton.setText(app.pen.keepsRatio() ? "Área: proporção da tela" : "Área: mesa inteira (estica)");
+        alignButton.setText("Posição: " + new String[]{"esquerda ou topo", "centro", "direita ou base"}[app.pen.align()]);
+        alignButton.setVisibility(pen && app.pen.keepsRatio() ? View.VISIBLE : View.GONE);
+        for (View v : new View[]{calibrateButton, turnButton, ratioButton})
+            v.setVisibility(pen ? View.VISIBLE : View.GONE);
         accessButton.setEnabled(!busy);
         applyButton.setEnabled(!busy && !testing);
         resetButton.setEnabled(!busy);
