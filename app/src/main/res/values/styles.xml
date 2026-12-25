@@ -1,4 +1,5 @@
 <resources>
+    <color name="icon_bg">#171B22</color>
     <color name="bg">#14171C</color>
     <color name="accent">#FFB454</color>
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">

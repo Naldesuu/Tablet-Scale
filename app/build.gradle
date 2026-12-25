@@ -7,8 +7,8 @@ android {
         applicationId 'br.naldo.mesatela'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        versionCode 6
+        versionName '1.5'
     }
     // Chave fixa: assim um APK novo instala por cima do antigo.
     signingConfigs {
@@ -20,6 +20,9 @@ android {
         }
     }
     buildFeatures { aidl true }
+    applicationVariants.all { variant ->
+        variant.outputs.all { outputFileName = 'Tablet Scale.apk' }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

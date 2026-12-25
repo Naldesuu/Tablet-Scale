@@ -5,7 +5,7 @@ Muda a resolução do Android para a proporção da mesa digitalizadora.
 ## Gerar o APK
 1. Crie um repositório no GitHub e envie o conteúdo deste zip, incluindo a pasta `.github`.
 2. Abra a aba **Actions** e espere **Gerar APK** terminar.
-3. Baixe **TabletScale-apk** e instale o APK.
+3. Baixe **Tablet Scale**, abra o zip e instale o `Tablet Scale.apk`.
 
 ## Usar
 1. Xiaomi/Redmi: ligue **Depuração USB (configurações de segurança)** nas Opções do desenvolvedor.
