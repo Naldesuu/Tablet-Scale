@@ -28,6 +28,7 @@ final class PenController {
     private int session;
     boolean active, starting;
     Tap onTap;
+    Runnable onStop;
 
     PenController(App app) {
         this.app = app;
@@ -47,12 +48,13 @@ final class PenController {
     void start(App.Done done) {
         if (active || starting) { if (done != null) done.done(null); return; }
         starting = true;
+        app.cancelTest();
         final int id = ++session;
         final IShell[] s = new IShell[1];
         final String[] out = new String[1];
         app.background(() -> {
             // A proporção passa a ser corrigida na caneta; a tela volta ao tamanho original.
-            if (app.screen.isChanged()) app.screen.reset();
+            if (app.screen.isOurs()) app.screen.reset();
             app.prefs.edit().putBoolean("pending", false).commit();
             if (!Settings.canDrawOverlays(app)) {
                 try { app.screen.allowOverlay(); } catch (ScreenControl.ScreenException ignored) { }
@@ -95,7 +97,8 @@ final class PenController {
         active = false;
         shell = null;
         if (cursor != null) { wm.removeView(cursor); cursor = null; }
-        app.stopService(new Intent(app, PenService.class));
+        PenService.stop();
+        if (onStop != null) onStop.run();
         if (!reason.isEmpty()) app.lastMessage = reason;
         app.changed();
     }

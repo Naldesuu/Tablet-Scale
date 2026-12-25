@@ -29,6 +29,7 @@ final class PenReader implements PenEngine.Sink {
     private final IPenCallback cb;
     private final FileDescriptor fd;
     private final PenEngine engine;
+    private final PenGate gate;
     private final int deviceId;
     private final Object inputManager;
     private final Method inject;
@@ -36,17 +37,19 @@ final class PenReader implements PenEngine.Sink {
     private final IBinder.DeathRecipient ownerDied = this::close;
 
     private volatile boolean running = true;
-    private volatile boolean calibrating;
     private volatile float[] map;
     private volatile String error;
     private long downTime, lastCursor;
-    private int tapX, tapY;
+    private int checks = 20;
     private float lastX = -1, lastY = -1;
 
     PenReader(GeteventParser.Pen pen, IPenCallback cb) throws Exception {
         this.pen = pen;
         this.cb = cb;
-        engine = new PenEngine(pen, this);
+        gate = new PenGate(this, (x, y) -> {
+            try { cb.onTap(x, y); } catch (RemoteException ignored) { }
+        });
+        engine = new PenEngine(pen, gate);
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             try { org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L"); }
             catch (Throwable ignored) { }
@@ -57,7 +60,8 @@ final class PenReader implements PenEngine.Sink {
         inputManager = im.getMethod("getInstance").invoke(null);
         inject = im.getMethod("injectInputEvent", InputEvent.class, int.class);
         deviceId = findDevice();
-        fd = Os.open(pen.path, OsConstants.O_RDWR, 0);
+        // Só leitura: o SELinux proíbe o shell de abrir a entrada para escrita, e EVIOCGRAB não exige.
+        fd = Os.open(pen.path, OsConstants.O_RDONLY, 0);
         try {
             grab();
             cb.asBinder().linkToDeath(ownerDied, 0);
@@ -101,7 +105,7 @@ final class PenReader implements PenEngine.Sink {
 
     void setMap(float[] m) { map = m; }
 
-    void setCalibrating(boolean on) { calibrating = on; }
+    void setCalibrating(boolean on) { gate.calibrating = on; }
 
     void close() { running = false; }
 
@@ -123,7 +127,11 @@ final class PenReader implements PenEngine.Sink {
         try {
             while (running) {
                 poll.revents = 0;
-                if (Os.poll(new StructPollfd[]{poll}, 250) == 0) continue;
+                try { if (Os.poll(new StructPollfd[]{poll}, 250) == 0) continue; }
+                catch (ErrnoException e) {
+                    if (e.errno == OsConstants.EINTR) continue;
+                    throw e;
+                }
                 if ((poll.revents & OsConstants.POLLIN) == 0) { reason = "Mesa desconectada."; break; }
                 buf.clear();
                 int n = Os.read(fd, buf.array(), 0, buf.capacity());
@@ -148,13 +156,6 @@ final class PenReader implements PenEngine.Sink {
     }
 
     @Override public void motion(int action, int rx, int ry, float pressure, boolean eraser, int buttons) {
-        if (calibrating) {
-            if (action == PenEngine.DOWN) { tapX = rx; tapY = ry; }
-            else if (action == PenEngine.UP) {
-                try { cb.onTap(tapX, tapY); } catch (RemoteException ignored) { }
-            }
-            return;
-        }
         float[] m = map;
         if (m == null) return;
         float x = clamp(m[0] * rx + m[1] * ry + m[2], m[6] - 1), y = clamp(m[3] * rx + m[4] * ry + m[5], m[7] - 1);
@@ -175,7 +176,10 @@ final class PenReader implements PenEngine.Sink {
                 0, buttons, 1, 1, deviceId, 0,
                 InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
-            inject.invoke(inputManager, e, 0);
+            // No modo assíncrono o Android 10 descarta sem avisar quando falta permissão.
+            // Os primeiros eventos esperam a resposta (modo 1), para o erro aparecer.
+            Object ok = inject.invoke(inputManager, e, checks > 0 ? 1 : 0);
+            if (checks > 0) checks = Boolean.TRUE.equals(ok) ? 0 : checks - 1;
         } catch (InvocationTargetException t) {
             error = t.getCause() instanceof SecurityException ? ScreenControl.MIUI_HINT
                     : "O sistema recusou a caneta: " + t.getCause();

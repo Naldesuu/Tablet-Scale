@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         LinearLayout access = Ui.card(this);
         accessText = Ui.text(this, "", 15, Ui.TEXT);
         access.addView(accessText);
-        accessButton = Ui.button(this, "", true, v -> accessClick());
+        accessButton = Ui.button(this, "", true, v -> { penAfterPermission = false; accessClick(); });
         access.addView(accessButton, Ui.row(this, 12));
         col.addView(access, Ui.row(this, 16));
 
@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
                 v -> startActivity(new Intent(this, TestActivity.class))), Ui.row(this, 12));
 
         Switch auto = new Switch(this);
-        auto.setText("Ajustar sozinho ao conectar a mesa");
+        auto.setText("Usar a resolução salva ao conectar a mesa");
         auto.setTextSize(15);
         auto.setTextColor(Ui.TEXT);
         auto.setMinHeight(Ui.dp(this, 48));
@@ -378,7 +378,7 @@ public class MainActivity extends Activity {
                 : "Acerta a direção, a área e a proporção em qualquer app, mantendo a pressão. "
                         + "O Shizuku precisa ficar ligado.");
         penButton.setText(pen ? "Desligar" : "Ligar correção");
-        penButton.setEnabled(!busy && !testing);
+        penButton.setEnabled(!busy && !testing && !app.pen.starting);
         ratioButton.setText(app.pen.keepsRatio() ? "Área: proporção da tela" : "Área: mesa inteira (estica)");
         alignButton.setText("Posição: " + new String[]{"esquerda ou topo", "centro", "direita ou base"}[app.pen.align()]);
         alignButton.setVisibility(pen && app.pen.keepsRatio() ? View.VISIBLE : View.GONE);

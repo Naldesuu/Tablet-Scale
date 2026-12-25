@@ -26,7 +26,9 @@ import rikka.shizuku.Shizuku;
 final class ScreenControl {
     private static final String TAG = "TabletScale";
     private static final String DENSITY_BEFORE = "density_before";
-    private static final int USER_CURRENT = -2;
+    private static final String SIZE_BEFORE = "size_before", APPLIED = "applied";
+    // O número do próprio usuário: com USER_CURRENT o sistema exigiria outra permissão.
+    private static final int USER = android.os.Process.myUid() / 100000;
     static final String MIUI_HINT = "O sistema recusou. Em Xiaomi/Redmi, ligue \"Depuração USB "
             + "(configurações de segurança)\" nas Opções do desenvolvedor, "
             + "reinicie o Shizuku e tente de novo.";
@@ -93,7 +95,11 @@ final class ScreenControl {
         return r == 1 || r == 3 ? new Point(p.y, p.x) : p;
     }
 
-    boolean isChanged() { return !physical().equals(current()); }
+    /**
+     * true só se a troca atual foi feita por este app. Alguns celulares já usam uma
+     * resolução diferente do painel por escolha do usuário, e essa não é nossa para desfazer.
+     */
+    boolean isOurs() { return prefs.getBoolean(APPLIED, false) && !physical().equals(current()); }
 
     private int density(String method) {
         try {
@@ -141,7 +147,7 @@ final class ScreenControl {
         try {
             Shizuku.bindUserService(new Shizuku.UserServiceArgs(
                     new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
-                    .daemon(false).processNameSuffix("shell").debuggable(false).version(3), conn);
+                    .daemon(false).processNameSuffix("shell").debuggable(false).version(5), conn);
             latch.await(15, TimeUnit.SECONDS);
         } catch (Throwable t) {
             throw new ScreenException("Falha ao falar com o Shizuku: " + t.getMessage());
@@ -207,7 +213,7 @@ final class ScreenControl {
 
     private void setDensity(int d) throws ScreenException {
         run(() -> call("setForcedDisplayDensityForUser",
-                new Class<?>[]{int.class, int.class, int.class}, 0, d, USER_CURRENT),
+                new Class<?>[]{int.class, int.class, int.class}, 0, d, USER),
                 "wm", "density", String.valueOf(d));
     }
 
@@ -216,7 +222,7 @@ final class ScreenControl {
         if (before == 0) return;
         if (before == density("getInitialDisplayDensity"))
             run(() -> call("clearForcedDisplayDensityForUser",
-                    new Class<?>[]{int.class, int.class}, 0, USER_CURRENT),
+                    new Class<?>[]{int.class, int.class}, 0, USER),
                     "wm", "density", "reset");
         else setDensity(before);
         prefs.edit().remove(DENSITY_BEFORE).commit();
@@ -227,6 +233,12 @@ final class ScreenControl {
         // Garante que dá para desfazer mesmo que o Shizuku caia depois da troca.
         if (!hasPermanentAccess()) grantPermanentAccess();
         Point phys = physical();
+        if (!isOurs()) {
+            Point cur = current();
+            SharedPreferences.Editor e = prefs.edit().putBoolean(APPLIED, true).remove(SIZE_BEFORE);
+            if (!cur.equals(phys)) e.putString(SIZE_BEFORE, cur.x + "x" + cur.y);
+            e.commit();
+        }
         setSize(w, h);
         int shortNew = Math.min(w, h), shortPhys = Math.min(phys.x, phys.y);
         if (shortNew == shortPhys) {
@@ -242,8 +254,15 @@ final class ScreenControl {
     }
 
     void reset() throws ScreenException {
-        run(() -> call("clearForcedDisplaySize", new Class<?>[]{int.class}, 0),
-                "wm", "size", "reset");
+        String before = prefs.getString(SIZE_BEFORE, "");
+        if (before.isEmpty()) {
+            run(() -> call("clearForcedDisplaySize", new Class<?>[]{int.class}, 0),
+                    "wm", "size", "reset");
+        } else {
+            String[] v = before.split("x");
+            setSize(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+        }
         restoreDensity();
+        prefs.edit().remove(SIZE_BEFORE).putBoolean(APPLIED, false).commit();
     }
 }

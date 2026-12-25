@@ -12,6 +12,16 @@ import android.os.IBinder;
 public class PenService extends Service {
     private static final String STOP = "stop", CHANNEL = "caneta";
 
+    private static PenService live;
+
+    /**
+     * Só encerra depois de startForeground: parar antes disso derruba o app.
+     * Se o serviço ainda não subiu, onStartCommand vê que a correção parou e sai sozinho.
+     */
+    static void stop() { if (live != null) live.stopSelf(); }
+
+    @Override public void onDestroy() { live = null; super.onDestroy(); }
+
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -32,6 +42,7 @@ public class PenService extends Service {
                 .addAction(new Notification.Action.Builder(null, "Desligar", stop).build())
                 .build();
         startForeground(1, n);
+        live = this;
         if (i != null && STOP.equals(i.getAction())) app.pen.stopByUser();
         if (!app.pen.active) stopSelf();
         return START_NOT_STICKY;

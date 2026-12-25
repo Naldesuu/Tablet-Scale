@@ -12,13 +12,13 @@ public class ScreenTile extends TileService {
     private void refresh() {
         Tile t = getQsTile();
         if (t == null) return;
-        t.setState(app().screen.isChanged() ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        t.setState(app().screen.isOurs() ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         t.updateTile();
     }
 
     @Override public void onClick() {
         App app = app();
-        if (!app.screen.isChanged() && !app.hasSaved()) {
+        if (!app.screen.isOurs() && !app.hasSaved()) {
             toast("Abra o Tablet Scale e confirme uma resolução primeiro.");
             return;
         }

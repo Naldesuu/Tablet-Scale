@@ -8,7 +8,7 @@ public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
         App app = (App) c.getApplicationContext();
-        if (!app.prefs.getBoolean("reset_on_boot", true) || !app.screen.isChanged()) return;
+        if (!app.prefs.getBoolean("reset_on_boot", true) || !app.screen.isOurs()) return;
         PendingResult r = goAsync();
         app.reset(err -> r.finish());
     }

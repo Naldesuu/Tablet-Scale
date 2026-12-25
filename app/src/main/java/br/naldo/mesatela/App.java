@@ -37,6 +37,8 @@ public class App extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        // Alguns Shizuku criam o Application dentro do processo do shell; lá não há nada a fazer.
+        if (android.os.Process.myUid() != getApplicationInfo().uid) return;
         if (Build.VERSION.SDK_INT >= 28) {
             try { HiddenApiBypass.addHiddenApiExemptions("Landroid/view/"); }
             catch (Throwable ignored) { /* cai para o Shizuku */ }
@@ -46,14 +48,12 @@ public class App extends Application {
         pen = new PenController(this);
         // O processo morreu no meio de um teste: desfaz.
         if (prefs.getBoolean("pending", false)) reset(null);
-        if (android.os.Process.myUid() == getApplicationInfo().uid) {
-            getSystemService(InputManager.class).registerInputDeviceListener(
-                    new InputManager.InputDeviceListener() {
-                        @Override public void onInputDeviceAdded(int id) { scheduleAuto(); }
-                        @Override public void onInputDeviceRemoved(int id) { scheduleAuto(); }
-                        @Override public void onInputDeviceChanged(int id) { }
-                    }, main);
-        }
+        getSystemService(InputManager.class).registerInputDeviceListener(
+                new InputManager.InputDeviceListener() {
+                    @Override public void onInputDeviceAdded(int id) { scheduleAuto(); }
+                    @Override public void onInputDeviceRemoved(int id) { scheduleAuto(); }
+                    @Override public void onInputDeviceChanged(int id) { }
+                }, main);
     }
 
     // ---------- mesa ----------
@@ -91,7 +91,8 @@ public class App extends Application {
             return;
         }
         if (prefs.getBoolean("pen_on", false)) {
-            // Com a correção ligada, a resolução não precisa mudar.
+            // Com a correção ligada, a resolução não precisa mudar, nem quando ela for desligada.
+            handled = t.descriptor;
             if (!pen.active && ScreenControl.shizukuAllowed())
                 pen.start(err -> lastMessage = err == null ? "Mesa conectada: correção ligada." : err);
             return;
@@ -116,7 +117,8 @@ public class App extends Application {
                 autoApplied = err == null;
                 lastMessage = err == null ? "Mesa conectada: resolução ajustada." : err;
             });
-        } else if (visible) {
+        } else if (visible && hasSaved()) {
+            // Só para quem já usa a troca de resolução; os demais começam pela correção da caneta.
             // Resolução nova: passa pelo teste de 15 s, que precisa da tela aberta.
             handled = t.descriptor;
             tryOut(s[0], s[1], err -> {
@@ -155,7 +157,7 @@ public class App extends Application {
             prefs.edit().putBoolean("pending", true).putInt("try_w", w).putInt("try_h", h).commit();
             try { screen.apply(w, h); }
             catch (ScreenControl.ScreenException e) {
-                try { if (screen.isChanged()) screen.reset(); } catch (ScreenControl.ScreenException ignored) { }
+                try { if (screen.isOurs()) screen.reset(); } catch (ScreenControl.ScreenException ignored) { }
                 prefs.edit().putBoolean("pending", false).commit();
                 throw e;
             }
@@ -181,6 +183,12 @@ public class App extends Application {
         }
     };
 
+    void cancelTest() {
+        secondsLeft = 0;
+        autoApplied = false;
+        main.removeCallbacks(tick);
+    }
+
     void keep() {
         if (secondsLeft <= 0) return;
         secondsLeft = 0;
@@ -205,7 +213,7 @@ public class App extends Application {
 
     /** Botão rápido: usa a resolução já confirmada, sem contagem. */
     void toggle(Done cb) {
-        if (screen.isChanged()) { reset(cb); return; }
+        if (screen.isOurs()) { reset(cb); return; }
         int w = prefs.getInt("saved_w", 0), h = prefs.getInt("saved_h", 0);
         background(() -> screen.apply(w, h), cb);
     }

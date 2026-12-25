@@ -46,11 +46,13 @@ public class CalibrateActivity extends Activity {
         super.onStart();
         if (!app.pen.active) { finish(); return; }
         app.pen.onTap = this::tapped;
+        app.pen.onStop = this::finish;
         app.pen.calibrating(true);
     }
 
     @Override protected void onStop() {
         app.pen.onTap = null;
+        app.pen.onStop = null;
         app.pen.calibrating(false);
         super.onStop();
     }
