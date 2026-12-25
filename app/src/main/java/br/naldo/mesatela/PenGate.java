@@ -7,6 +7,8 @@ final class PenGate implements PenEngine.Sink {
     private final PenEngine.Sink out;
     private final Taps taps;
     volatile boolean calibrating;
+    /** Antes de receber o mapa nada pode sair, nem ser contado como enviado. */
+    volatile boolean ready;
     private boolean down, hover, tapping;
     private int tapX, tapY;
 
@@ -23,6 +25,7 @@ final class PenGate implements PenEngine.Sink {
             return;
         }
         tapping = false;
+        if (!ready) return;
         switch (a) {
             case PenEngine.DOWN: down = true; hover = false; break;
             case PenEngine.MOVE: if (!down) return; break;

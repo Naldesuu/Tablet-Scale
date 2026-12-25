@@ -20,7 +20,10 @@ public class PenService extends Service {
      */
     static void stop() { if (live != null) live.stopSelf(); }
 
-    @Override public void onDestroy() { live = null; super.onDestroy(); }
+    @Override public void onDestroy() {
+        if (live == this) live = null;
+        super.onDestroy();
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
 

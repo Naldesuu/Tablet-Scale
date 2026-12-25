@@ -22,9 +22,14 @@ final class PenController {
     private final DisplayManager dm;
     private IShell shell;
     private GeteventParser.Pen pen;
-    private Corners corners;
+    /** Cantos com a mesa na posição normal; a direção de uso é aplicada por cima. */
+    private Corners base;
+    private TabletView mini;
+    private final java.util.List<TabletView> views = new java.util.ArrayList<>();
     private Cursor cursor;
     private int session;
+    private String stoppedEarly;
+    private int cursorTries;
     boolean active, starting;
     Tap onTap;
     Runnable onStop;
@@ -36,7 +41,7 @@ final class PenController {
         dm.registerDisplayListener(new DisplayManager.DisplayListener() {
             @Override public void onDisplayAdded(int id) {}
             @Override public void onDisplayRemoved(int id) {}
-            @Override public void onDisplayChanged(int id) { if (id == 0) push(); }
+            @Override public void onDisplayChanged(int id) { if (id == 0) screenTurned(); }
         }, app.main);
     }
 
@@ -45,8 +50,12 @@ final class PenController {
     GeteventParser.Pen device() { return pen; }
 
     void start(App.Done done) {
-        if (active || starting) { if (done != null) done.done(null); return; }
+        if (active || starting) {
+            if (done != null) done.done(active ? null : "Já estou ligando a correção…");
+            return;
+        }
         starting = true;
+        stoppedEarly = null;
         app.cancelTest();
         final int id = ++session;
         final IShell[] s = new IShell[1];
@@ -68,15 +77,18 @@ final class PenController {
             if (out[0].startsWith("!")) throw new ScreenControl.ScreenException(out[0].substring(1));
         }, err -> {
             starting = false;
+            if (err == null && stoppedEarly != null)
+                err = stoppedEarly.isEmpty() ? "A mesa parou de responder." : stoppedEarly;
             if (err == null) {
                 shell = s[0];
                 pen = GeteventParser.pen(out[0]);
-                corners = Corners.load(app.prefs.getString("corners_" + pen.name, ""));
-                if (corners == null) corners = Corners.standard(pen);
+                loadBase();
                 active = true;
                 app.prefs.edit().putBoolean("pen_on", true).apply();
                 push();
+                cursorTries = 5;
                 showCursor();
+                updateMini();
                 try { app.startForegroundService(new Intent(app, PenService.class)); }
                 catch (RuntimeException ignored) { /* segue enquanto o app estiver aberto */ }
             }
@@ -88,7 +100,10 @@ final class PenController {
         app.prefs.edit().putBoolean("pen_on", false).apply();
         IShell s = shell;
         finish("");
-        if (s != null) try { s.penClose(); } catch (android.os.RemoteException ignored) { }
+        // Espera a mesa ser solta, então não pode rodar na thread da tela.
+        if (s != null) app.background(() -> {
+            try { s.penClose(); } catch (android.os.RemoteException ignored) { }
+        }, null);
     }
 
     private void finish(String reason) {
@@ -96,6 +111,7 @@ final class PenController {
         active = false;
         shell = null;
         if (cursor != null) { wm.removeView(cursor); cursor = null; }
+        updateMini();
         PenService.stop();
         if (onStop != null) onStop.run();
         if (!reason.isEmpty()) app.lastMessage = reason;
@@ -104,20 +120,31 @@ final class PenController {
 
     private IBinder.DeathRecipient died(int id) {
         return () -> app.main.post(() -> {
-            if (id == session && active) finish("O Shizuku caiu e a correção parou. Inicie o Shizuku de novo.");
+            String why = "O Shizuku caiu e a correção parou. Inicie o Shizuku de novo.";
+            if (id != session) return;
+            if (active) finish(why); else if (starting) stoppedEarly = why;
         });
     }
 
     private IPenCallback callback(int id) {
         return new IPenCallback.Stub() {
             @Override public void onCursor(float x, float y, boolean visible, boolean down) {
-                app.main.post(() -> { if (id == session && cursor != null) cursor.move(x, y, visible, down); });
+                app.main.post(() -> {
+                    if (id != session) return;
+                    if (cursor != null) cursor.move(x, y, visible, down);
+                    if (views.isEmpty()) return;
+                    Point p = screen();
+                    for (TabletView v : views) v.pen(x / p.x, y / p.y, visible, down);
+                });
             }
             @Override public void onTap(int x, int y) {
                 app.main.post(() -> { if (id == session && onTap != null) onTap.at(x, y); });
             }
             @Override public void onStopped(String reason) {
-                app.main.post(() -> { if (id == session && active) finish(reason); });
+                app.main.post(() -> {
+                    if (id != session) return;
+                    if (active) finish(reason); else if (starting) stoppedEarly = reason;
+                });
             }
         };
     }
@@ -126,34 +153,142 @@ final class PenController {
 
     boolean keepsRatio() { return app.prefs.getBoolean("keep_ratio", true); }
 
-    /** 0 = esquerda ou cima, 1 = centro, 2 = direita ou baixo. */
-    int align() { return app.prefs.getInt("align", 0); }
+    /** 0 = esquerda ou cima, 1 = direita ou baixo. */
+    private float align() { return app.prefs.getFloat("align_f", .5f); }
 
     void setKeepRatio(boolean on) { app.prefs.edit().putBoolean("keep_ratio", on).apply(); push(); }
 
-    void setAlign(int a) { app.prefs.edit().putInt("align", a).apply(); push(); }
-
-    int direction() { return corners == null ? 0 : corners.direction(); }
-
-    void setDirection(int d) { if (active) setCorners(corners.withDirection(d)); }
-
-    /** Largura dividida pela altura da mesa, na posição normal dela. */
-    double tabletRatio() {
-        return pen == null ? 1.6 : Math.max(.3, Math.min(3.4, pen.lengthX() / pen.lengthY()));
+    private void loadBase() {
+        base = Corners.load(app.prefs.getString("base_" + pen.name, ""));
+        if (base != null) return;
+        // Calibração feita até a versão 1.7, que guardava a direção junto.
+        Corners old = Corners.load(app.prefs.getString("corners_" + pen.name, ""));
+        if (old == null) { base = Corners.standard(pen); return; }
+        base = old.withDirection(0);
+        app.prefs.edit().putString("base_" + pen.name, base.save())
+                .putInt("manual_dir", old.direction()).apply();
     }
 
-    /** Área que seria usada em cada direção, para o desenho das opções. */
-    double[] areaFor(int d) {
-        if (pen == null) return new double[]{0, 0, 1, 1};
+    boolean isAuto() { return app.prefs.getBoolean("auto_dir", true); }
+
+    void setAuto(boolean on) {
+        // Ao desligar, continua na direção em que estava.
+        app.prefs.edit().putInt("manual_dir", direction()).putBoolean("auto_dir", on).apply();
+        push();
+    }
+
+    /** Para onde a mesa vira no automático: 1 esquerda, 3 direita. */
+    int side() { return app.prefs.getInt("auto_side", 1); }
+
+    void setSide(int s) { app.prefs.edit().putInt("auto_side", s).apply(); push(); }
+
+    int direction() {
+        if (!isAuto()) return app.prefs.getInt("manual_dir", 0) & 3;
+        if (base == null) return 0;
+        Point p = screen();
+        return Corners.autoDirection(base.ratio(pen), p.x, p.y, side());
+    }
+
+    void setDirection(int d) { app.prefs.edit().putInt("manual_dir", d).apply(); push(); }
+
+    /**
+     * Os cantos valem para a posição em que a mesa está agora, seja ela a do desenho ou não.
+     * Devolve false se foi preciso desligar a direção automática para respeitar essa posição.
+     */
+    boolean setCorners(Corners c) {
+        int held = Corners.heldDirection(c.ratio(pen), direction(), side());
+        base = c.turned((4 - held) % 4);
+        app.prefs.edit().putString("base_" + pen.name, base.save()).apply();
+        boolean kept = direction() == held;
+        if (!kept) app.prefs.edit().putBoolean("auto_dir", false)
+                .putInt("manual_dir", held).apply();
+        push();
+        return kept;
+    }
+
+    private Point screen() {
         Point p = new Point();
         dm.getDisplay(0).getRealSize(p);
-        return corners.withDirection(d).area(pen, p.x, p.y, keepsRatio(), align() / 2f);
+        return p;
     }
 
-    void setCorners(Corners c) {
-        corners = c;
-        app.prefs.edit().putString("corners_" + pen.name, c.save()).apply();
+    private void screenTurned() {
         push();
+        app.changed();
+    }
+
+    /** Largura dividida pela altura da mesa, na posição normal dela. */
+    double tabletRatio() { return base == null ? 1.6 : base.ratio(pen); }
+
+    /** Área que seria usada em cada direção. */
+    double[] areaFor(int d) {
+        if (base == null) return new double[]{0, 0, 1, 1};
+        Point p = screen();
+        return base.turned(d).area(pen, p.x, p.y, keepsRatio(), align());
+    }
+
+    /** {largura, altura} da área em cm, ou null se a mesa não informa medidas. */
+    double[] areaCentimeters() {
+        if (base == null) return null;
+        int d = direction();
+        double[] cm = base.turned(d).centimeters(pen), a = areaFor(d);
+        return cm == null ? null : new double[]{cm[0] * a[2], cm[1] * a[3]};
+    }
+
+    // ---------- visualizador ----------
+
+    private final TabletView.Source source = new TabletView.Source() {
+        @Override public int direction() { return PenController.this.direction(); }
+        @Override public double heldRatio() {
+            return base == null ? 1.6 : base.turned(PenController.this.direction()).ratio(pen);
+        }
+        @Override public double[] area() { return areaFor(PenController.this.direction()); }
+        @Override public int color() { return app.prefs.getInt("cursor_color", CursorStyle.COLORS[0]); }
+        @Override public void moveTo(float a) {
+            if (a == align()) return;
+            app.prefs.edit().putFloat("align_f", a).apply();
+            push();
+        }
+    };
+
+    TabletView newView(Context c) { return new TabletView(c, source, false); }
+
+    void watch(TabletView v) { if (!views.contains(v)) views.add(v); }
+
+    void unwatch(TabletView v) { views.remove(v); }
+
+    boolean hasMini() { return app.prefs.getBoolean("mini", false); }
+
+    void setMini(boolean on) { app.prefs.edit().putBoolean("mini", on).apply(); updateMini(); }
+
+    /** 0 e 1 embaixo, 2 e 3 em cima; os pares à direita. */
+    int miniCorner() { return app.prefs.getInt("mini_corner", 0) & 3; }
+
+    void setMiniCorner(int c) { app.prefs.edit().putInt("mini_corner", c).apply(); }
+
+    /** Só aparece por cima dos outros apps; dentro deste já existe o visualizador grande. */
+    void updateMini() {
+        boolean show = active && hasMini() && !app.visible;
+        if (!show) {
+            if (mini != null) { views.remove(mini); wm.removeView(mini); mini = null; }
+            return;
+        }
+        if (mini != null) return;
+        TabletView v = new TabletView(app, source, true);
+        int size = Ui.dp(app, 116), corner = miniCorner();
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = (corner < 2 ? Gravity.BOTTOM : Gravity.TOP) | (corner % 2 == 0 ? Gravity.RIGHT : Gravity.LEFT);
+        lp.x = lp.y = Ui.dp(app, 12);
+        // Somada ao cursor, precisa ficar abaixo de 0,8 no Android 12 ou mais novo.
+        lp.alpha = Build.VERSION.SDK_INT >= 31 ? .4f : .85f;
+        try { wm.addView(v, lp); }
+        catch (RuntimeException e) { return; }
+        mini = v;
+        views.add(v);
     }
 
     void calibrating(boolean on) {
@@ -162,24 +297,36 @@ final class PenController {
 
     /** Envia o mapa para o tamanho e a rotação atuais da tela. */
     private void push() {
+        for (TabletView v : views) v.invalidate();
         if (!active || shell == null) return;
-        Point p = new Point();
-        dm.getDisplay(0).getRealSize(p);
-        try { shell.penMap(corners.toMap(pen, p.x, p.y, keepsRatio(), align() / 2f)); }
+        Point p = screen();
+        try { shell.penMap(base.turned(direction()).toMap(pen, p.x, p.y, keepsRatio(), align())); }
         catch (android.os.RemoteException ignored) { }
     }
 
     // ---------- cursor ----------
 
     private void showCursor() {
-        if (cursor != null || !Settings.canDrawOverlays(app)) return;
+        if (cursor != null || !active) return;
+        // Sem perguntar antes: logo após liberar, o Android ainda pode responder que não.
         cursor = new Cursor(app);
         try { wm.addView(cursor, cursor.lp); }
-        catch (RuntimeException e) { cursor = null; }
+        catch (RuntimeException e) {
+            cursor = null;
+            if (cursorTries-- > 0) app.main.postDelayed(this::showCursor, 1000);
+        }
     }
 
+    boolean hasCursor() { return cursor != null; }
+
+    /** A permissão pode ter sido dada enquanto o app estava em segundo plano. */
+    void retryCursor() { showCursor(); }
+
     /** Aplica na hora a aparência escolhida. */
-    void restyle() { if (cursor != null) cursor.restyle(); }
+    void restyle() {
+        if (cursor != null) cursor.restyle();
+        for (TabletView v : views) v.invalidate();
+    }
 
     private final class Cursor extends View {
         final WindowManager.LayoutParams lp;
@@ -201,7 +348,7 @@ final class PenController {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
             // Acima de 0,8 o Android 12 ou mais novo bloqueia toques por baixo.
-            lp.alpha = Build.VERSION.SDK_INT >= 31 ? .79f : 1;
+            lp.alpha = Build.VERSION.SDK_INT >= 31 ? .65f : 1;
             lp.windowAnimations = 0;
             if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -230,7 +377,11 @@ final class PenController {
             x = nx;
             y = ny;
             int v = visible ? VISIBLE : INVISIBLE;
-            if (getVisibility() != v) setVisibility(v);
+            if (getVisibility() != v) {
+                // Vai para o lugar certo antes de aparecer, senão pisca na posição antiga.
+                if (visible) place.run();
+                setVisibility(v);
+            }
             if (down != nowDown) { down = nowDown; invalidate(); }
             if (!queued) { queued = true; postOnAnimation(place); }
         }

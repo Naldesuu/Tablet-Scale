@@ -38,12 +38,14 @@
 
         <activity
             android:name=".TestActivity"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode"
             android:exported="false"
             android:screenOrientation="fullUser" />
 
         <activity
             android:name=".CalibrateActivity"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode"
             android:exported="false" />
 

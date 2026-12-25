@@ -93,7 +93,10 @@ public class App extends Application {
         if (prefs.getBoolean("pen_on", false)) {
             // Com a correção ligada, a resolução não precisa mudar, nem quando ela for desligada.
             handled = t.descriptor;
-            if (!pen.active && ScreenControl.shizukuAllowed())
+            if (!pen.active && !ScreenControl.shizukuAllowed()) {
+                lastMessage = "Mesa conectada. Inicie o Shizuku para a correção da caneta voltar.";
+                changed();
+            } else if (!pen.active && !pen.starting)
                 pen.start(err -> lastMessage = err == null ? "Mesa conectada: correção ligada." : err);
             return;
         }

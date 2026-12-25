@@ -27,6 +27,36 @@ final class Corners {
         return c;
     }
 
+    /** Largura dividida pela altura, na direção destes cantos. */
+    double ratio(GeteventParser.Pen p) {
+        double r = length(p, bx - ax, by - ay) / length(p, cx - ax, cy - ay);
+        return Math.max(.3, Math.min(3.4, r));
+    }
+
+    /** {largura, altura} em cm, ou null se a mesa não informa medidas. */
+    double[] centimeters(GeteventParser.Pen p) {
+        if (p.resX <= 0 || p.resY <= 0) return null;
+        double w = length(p, bx - ax, by - ay), h = length(p, cx - ax, cy - ay);
+        return GeteventParser.plausible(w, h) ? new double[]{w / 10, h / 10} : null;
+    }
+
+    /**
+     * Direção automática: o lado comprido da mesa acompanha o lado comprido da tela.
+     * side (1 ou 3) é para onde a mesa vira quando precisa virar.
+     */
+    static int autoDirection(double tabletRatio, int sw, int sh, int side) {
+        return (tabletRatio >= 1) == (sw >= sh) ? 0 : side;
+    }
+
+    /**
+     * Direção em que a mesa foi segurada na calibração, pela forma da área tocada.
+     * Mantém a atual quando ela combina; senão, supõe a mesa deitada na posição normal ou virada para side.
+     */
+    static int heldDirection(double heldRatio, int current, int side) {
+        boolean lying = heldRatio >= 1;
+        return lying == (current % 2 == 0) ? current : lying ? 0 : side;
+    }
+
     /** Para que lado da mesa aponta o topo da tela: 0 cima, 1 esquerda, 2 baixo, 3 direita. */
     int direction() {
         Corners c = this;

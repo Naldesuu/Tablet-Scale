@@ -129,29 +129,52 @@ final class ScreenControl {
         } catch (Throwable t) { return false; }
     }
 
+    private volatile CountDownLatch waiting;
+
+    /** Uma só para sempre: o Shizuku guarda a lista e a percorre na thread principal. */
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, IBinder b) {
+            shell = IShell.Stub.asInterface(b);
+            CountDownLatch w = waiting;
+            if (w != null) w.countDown();
+        }
+        @Override public void onServiceDisconnected(ComponentName n) {
+            // O aviso pode ser do processo antigo, com o novo já conectado.
+            IShell s = shell;
+            if (s != null && !s.asBinder().pingBinder()) shell = null;
+        }
+    };
+
+    private void bind() throws ScreenException {
+        final CountDownLatch w = new CountDownLatch(1);
+        final String[] failed = new String[1];
+        waiting = w;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                Shizuku.bindUserService(new Shizuku.UserServiceArgs(
+                        new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
+                        .daemon(false).processNameSuffix("shell").debuggable(false).version(11), connection);
+            } catch (Throwable t) {
+                failed[0] = String.valueOf(t.getMessage());
+                w.countDown();
+            }
+        });
+        try { w.await(8, TimeUnit.SECONDS); }
+        catch (InterruptedException e) { throw new ScreenException("Operação interrompida."); }
+        if (failed[0] != null) throw new ScreenException("Falha ao falar com o Shizuku: " + failed[0]);
+    }
+
+    /** Bloqueia; nunca chame na thread principal, que é quem entrega a resposta. */
     private IShell connect() throws ScreenException {
         IShell s = shell;
         if (s != null && s.asBinder().pingBinder()) return s;
+        shell = null;
         if (!shizukuRunning())
             throw new ScreenException("O Shizuku não está rodando. Abra o Shizuku e inicie o serviço.");
         if (!shizukuAllowed())
             throw new ScreenException("Falta autorizar este app no Shizuku.");
-        final CountDownLatch latch = new CountDownLatch(1);
-        ServiceConnection conn = new ServiceConnection() {
-            @Override public void onServiceConnected(ComponentName n, IBinder b) {
-                shell = IShell.Stub.asInterface(b);
-                latch.countDown();
-            }
-            @Override public void onServiceDisconnected(ComponentName n) { shell = null; }
-        };
-        try {
-            Shizuku.bindUserService(new Shizuku.UserServiceArgs(
-                    new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
-                    .daemon(false).processNameSuffix("shell").debuggable(false).version(5), conn);
-            latch.await(15, TimeUnit.SECONDS);
-        } catch (Throwable t) {
-            throw new ScreenException("Falha ao falar com o Shizuku: " + t.getMessage());
-        }
+        // Se o serviço acabou de cair, o Shizuku pode descartar o primeiro pedido junto com o antigo.
+        for (int attempt = 0; attempt < 2 && shell == null; attempt++) bind();
         s = shell;
         if (s == null) throw new ScreenException("O Shizuku não respondeu. Reinicie o serviço dele.");
         return s;

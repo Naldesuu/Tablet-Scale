@@ -19,6 +19,8 @@ public class CalibrateActivity extends Activity {
     private int step;
     private TextView text;
     private Drawing drawing;
+    private final PenController.Tap tap = this::tapped;
+    private final Runnable stop = this::finish;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -45,15 +47,18 @@ public class CalibrateActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         if (!app.pen.active) { finish(); return; }
-        app.pen.onTap = this::tapped;
-        app.pen.onStop = this::finish;
+        app.pen.onTap = tap;
+        app.pen.onStop = stop;
         app.pen.calibrating(true);
     }
 
     @Override protected void onStop() {
-        app.pen.onTap = null;
-        app.pen.onStop = null;
-        app.pen.calibrating(false);
+        // Outra tela de calibração pode já ter assumido.
+        if (app.pen.onTap == tap) {
+            app.pen.onTap = null;
+            app.pen.onStop = null;
+            app.pen.calibrating(false);
+        }
         super.onStop();
     }
 
@@ -72,8 +77,10 @@ public class CalibrateActivity extends Activity {
             show("Os cantos não bateram. Vamos de novo.\n\n");
             return;
         }
-        app.pen.setCorners(c);
-        Toast.makeText(this, "Mesa calibrada", Toast.LENGTH_SHORT).show();
+        if (!app.pen.active) { finish(); return; }
+        boolean kept = app.pen.setCorners(c);
+        Toast.makeText(this, kept ? "Mesa calibrada"
+                : "Mesa calibrada nesta posição. A direção automática foi desligada.", Toast.LENGTH_LONG).show();
         finish();
     }
 

@@ -103,7 +103,7 @@ final class PenReader implements PenEngine.Sink {
         throw new Exception("este Android não permite controlar a mesa (ioctl)");
     }
 
-    void setMap(float[] m) { map = m; }
+    void setMap(float[] m) { map = m; gate.ready = true; }
 
     void setCalibrating(boolean on) { gate.calibrating = on; }
 

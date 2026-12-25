@@ -50,6 +50,18 @@ final class Ui {
         return b;
     }
 
+    /** Marca um botão como a opção escolhida. */
+    static void choose(Button b, boolean on) {
+        Context c = b.getContext();
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(c, 10));
+        g.setColor(CARD);
+        g.setStroke(dp(c, on ? 2 : 1), on ? ACCENT : LINE);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), g, null));
+        b.setTextColor(on ? ACCENT : TEXT);
+        b.setSelected(on);
+    }
+
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);

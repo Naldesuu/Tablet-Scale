@@ -30,7 +30,15 @@ public class MainActivity extends Activity {
     private LinearLayout confirmBar;
     private boolean busy, filling, penAfterPermission;
     private TextView penText;
-    private Button penButton, calibrateButton, ratioButton, alignButton;
+    private Button penButton, calibrateButton, ratioButton, sideLeft, sideRight;
+    private TabletView tablet;
+    private TextView areaSize, areaPercent, areaWarning;
+    private View areaCard, directionCard;
+    private LinearLayout sides;
+    private Switch autoSwitch;
+    private ScrollView scroll;
+    private final Runnable onChange = this::refresh;
+    private final App.OnTablet onTablet = this::showTablet;
     private LinearLayout directions;
     private final DirectionView[] direction = new DirectionView[4];
 
@@ -51,33 +59,45 @@ public class MainActivity extends Activity {
         Shizuku.addBinderReceivedListenerSticky(binderOn);
         Shizuku.addBinderDeadListener(binderOff);
         Shizuku.addRequestPermissionResultListener(permission);
-        app.onChange = this::refresh;
-        app.onTablet = this::showTablet;
+        app.onChange = onChange;
+        app.onTablet = onTablet;
     }
 
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderOn);
         Shizuku.removeBinderDeadListener(binderOff);
         Shizuku.removeRequestPermissionResultListener(permission);
-        app.onChange = null;
-        app.onTablet = null;
+        // Ao fechar e reabrir rápido, a tela nova chega antes deste ponto.
+        if (app.onChange == onChange) app.onChange = null;
+        if (app.onTablet == onTablet) app.onTablet = null;
         super.onDestroy();
     }
 
     @Override protected void onResume() {
         super.onResume();
         app.visible = true;
+        app.pen.watch(tablet);
+        app.pen.updateMini();
+        app.pen.retryCursor();
         refresh();
         app.scheduleAuto();
     }
 
-    @Override protected void onPause() { app.visible = false; super.onPause(); }
+    @Override protected void onPause() {
+        app.visible = false;
+        app.pen.unwatch(tablet);
+        app.pen.updateMini();
+        super.onPause();
+    }
 
     /** A densidade pode ter mudado: refaz a tela mantendo o que foi digitado. */
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         String w = pxW.getText().toString(), h = pxH.getText().toString();
+        // Conectar a mesa também passa por aqui: não pode jogar a pessoa para o topo.
+        final int at = scroll.getScrollY();
         build();
+        scroll.post(() -> scroll.scrollTo(0, at));
         filling = true;
         pxW.setText(w);
         pxH.setText(h);
@@ -107,10 +127,11 @@ public class MainActivity extends Activity {
         confirmBar.addView(cr, Ui.row(this, 12));
         root.addView(confirmBar);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(p, p, p, p * 2);
+        col.setFocusableInTouchMode(true); // evita que um campo de texto roube o foco ao abrir
         scroll.addView(col);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -131,19 +152,24 @@ public class MainActivity extends Activity {
         penCard.addView(penText, Ui.row(this, 4));
         penButton = Ui.button(this, "", true, v -> penClick());
         penCard.addView(penButton, Ui.row(this, 12));
-        directions = directionPicker();
-        penCard.addView(directions, Ui.row(this, 14));
-        calibrateButton = Ui.button(this, "Calibrar pelos cantos", false,
-                v -> startActivity(new Intent(this, CalibrateActivity.class)));
-        penCard.addView(calibrateButton, Ui.row(this, 12));
-        ratioButton = Ui.button(this, "", false, v -> { app.pen.setKeepRatio(!app.pen.keepsRatio()); refresh(); });
-        penCard.addView(ratioButton, Ui.row(this, 8));
-        alignButton = Ui.button(this, "", false, v -> { app.pen.setAlign((app.pen.align() + 1) % 3); refresh(); });
-        penCard.addView(alignButton, Ui.row(this, 8));
         message = Ui.text(this, "", 14, Ui.ACCENT);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         penCard.addView(message, Ui.row(this, 10));
         col.addView(penCard, Ui.row(this, 12));
+        areaCard = buildAreaCard();
+        directionCard = buildDirectionCard();
+        Configuration conf = getResources().getConfiguration();
+        if (conf.screenWidthDp >= 560 && conf.screenWidthDp > conf.screenHeightDp) {
+            // Celular deitado: lado a lado.
+            LinearLayout pair = new LinearLayout(this);
+            pair.setBaselineAligned(false);
+            pair.addView(areaCard, new LinearLayout.LayoutParams(0, -2, 1.3f));
+            pair.addView(directionCard, Ui.cell(this, false));
+            col.addView(pair, Ui.row(this, 12));
+        } else {
+            col.addView(areaCard, Ui.row(this, 12));
+            col.addView(directionCard, Ui.row(this, 12));
+        }
         col.addView(cursorCard(), Ui.row(this, 12));
 
         LinearLayout card = Ui.card(this);
@@ -220,6 +246,112 @@ public class MainActivity extends Activity {
         tabletW.addTextChangedListener(tw);
         tabletH.addTextChangedListener(tw);
         fillFromTablet();
+    }
+
+    private View buildAreaCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "Área da mesa", 19, Ui.TEXT));
+        card.addView(Ui.text(this, "Segure a mesa como no desenho. A barra branca marca o lado de cima dela.",
+                13, Ui.DIM));
+        if (tablet != null) app.pen.unwatch(tablet);
+        tablet = app.pen.newView(this);
+        tablet.setContentDescription("Área usada da mesa. Arraste com o dedo para mudar de lugar.");
+        if (app.visible) app.pen.watch(tablet);
+        card.addView(tablet, sized(Ui.row(this, 10), 270));
+        LinearLayout r = new LinearLayout(this);
+        areaSize = Ui.text(this, "", 15, Ui.TEXT);
+        areaPercent = Ui.text(this, "", 15, Ui.TEXT);
+        areaPercent.setGravity(android.view.Gravity.END);
+        r.addView(areaSize, Ui.cell(this, true));
+        r.addView(areaPercent, Ui.cell(this, false));
+        card.addView(r, Ui.row(this, 8));
+        areaWarning = Ui.text(this, "", 14, Ui.ACCENT);
+        card.addView(areaWarning, Ui.row(this, 8));
+        ratioButton = Ui.button(this, "", false, v -> { app.pen.setKeepRatio(!app.pen.keepsRatio()); refresh(); });
+        card.addView(ratioButton, Ui.row(this, 10));
+        calibrateButton = Ui.button(this, "Calibrar pelos cantos", false,
+                v -> startActivity(new Intent(this, CalibrateActivity.class)));
+        card.addView(calibrateButton, Ui.row(this, 8));
+        return card;
+    }
+
+    private View buildDirectionCard() {
+        LinearLayout card = Ui.card(this);
+        autoSwitch = toggle("Direção automática", app.pen.isAuto(), on -> { app.pen.setAuto(on); refresh(); });
+        card.addView(autoSwitch);
+        card.addView(Ui.text(this, "Segue a orientação da tela do celular.", 13, Ui.DIM));
+        sides = new LinearLayout(this);
+        sides.setOrientation(LinearLayout.VERTICAL);
+        sides.addView(Ui.text(this, "Quando precisar virar, o lado de cima da mesa fica para a:", 14, Ui.DIM));
+        LinearLayout r = new LinearLayout(this);
+        // Virar a mesa para a direita põe o lado esquerdo dela no topo da tela, e vice-versa.
+        sideLeft = Ui.button(this, "Esquerda", false, v -> { app.pen.setSide(3); refresh(); });
+        sideRight = Ui.button(this, "Direita", false, v -> { app.pen.setSide(1); refresh(); });
+        r.addView(sideLeft, Ui.cell(this, true));
+        r.addView(sideRight, Ui.cell(this, false));
+        sides.addView(r, Ui.row(this, 8));
+        card.addView(sides, Ui.row(this, 12));
+        directions = directionPicker();
+        card.addView(directions, Ui.row(this, 12));
+
+        final Button corner = Ui.button(this, "", false, null);
+        final String[] corners = {"embaixo, à direita", "embaixo, à esquerda", "em cima, à direita", "em cima, à esquerda"};
+        corner.setText("Canto: " + corners[app.pen.miniCorner()]);
+        corner.setVisibility(app.pen.hasMini() ? View.VISIBLE : View.GONE);
+        corner.setOnClickListener(v -> {
+            int next = (app.pen.miniCorner() + 1) % 4;
+            app.pen.setMiniCorner(next);
+            corner.setText("Canto: " + corners[next]);
+        });
+        card.addView(toggle("Miniatura", app.pen.hasMini(), on -> {
+            app.pen.setMini(on);
+            corner.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), Ui.row(this, 16));
+        card.addView(Ui.text(this, "Mostra a área por cima dos outros apps. A caneta passa por ela.", 13, Ui.DIM));
+        card.addView(corner, Ui.row(this, 8));
+        return card;
+    }
+
+    private interface Toggled { void to(boolean on); }
+
+    private Switch toggle(String title, boolean on, Toggled t) {
+        Switch s = new Switch(this);
+        s.setText(title);
+        s.setTextSize(18);
+        s.setTextColor(Ui.TEXT);
+        s.setMinHeight(Ui.dp(this, 48));
+        s.setChecked(on);
+        s.setOnCheckedChangeListener((v, now) -> t.to(now));
+        return s;
+    }
+
+    private void refreshArea() {
+        int now = app.pen.direction();
+        boolean auto = app.pen.isAuto();
+        sides.setVisibility(auto ? View.VISIBLE : View.GONE);
+        directions.setVisibility(auto ? View.GONE : View.VISIBLE);
+        if (autoSwitch.isChecked() != auto) autoSwitch.setChecked(auto);
+        Ui.choose(sideLeft, app.pen.side() == 3);
+        Ui.choose(sideRight, app.pen.side() == 1);
+        double best = 0, used = 0;
+        int bestDirection = 0;
+        for (int i = 0; i < 4; i++) {
+            direction[i].setRatio(app.pen.tabletRatio());
+            direction[i].setChosen(i == now);
+            double[] a = app.pen.areaFor(i);
+            double part = a[2] * a[3];
+            if (i == now) used = part;
+            if (part > best + .001) { best = part; bestDirection = i; }
+        }
+        double[] cm = app.pen.areaCentimeters();
+        areaSize.setText(cm == null ? "" : String.format(new Locale("pt", "BR"), "Usa %.1f × %.1f cm", cm[0], cm[1]));
+        areaPercent.setText(Math.round(used * 100) + "% da mesa");
+        boolean wasting = best - used > .15;
+        areaWarning.setVisibility(wasting ? View.VISIBLE : View.GONE);
+        if (wasting) areaWarning.setText("Boa parte da mesa está sobrando. Na "
+                + (bestDirection % 2 == 0 ? "vertical" : "horizontal") + ", o uso sobe para "
+                + Math.round(best * 100) + "%.");
+        tablet.invalidate();
     }
 
     /** Quatro desenhos, em duas linhas: para que lado da mesa fica o topo da tela. */
@@ -420,10 +552,10 @@ public class MainActivity extends Activity {
         app.pen.start(err -> {
             busy = false;
             if (err != null) say(err);
-            else say(android.provider.Settings.canDrawOverlays(this)
-                    ? "Ligada. Escolha a direção da tela na mesa."
+            else say(app.pen.hasCursor() || android.provider.Settings.canDrawOverlays(this)
+                    ? "Ligada. Segure a mesa como no desenho abaixo."
                     : "Ligada, mas sem cursor. Permita \"Sobrepor a outros apps\" para o Tablet Scale nas "
-                            + "configurações do Android e ligue de novo.");
+                            + "configurações do Android e volte aqui.");
         });
         refresh();
     }
@@ -502,15 +634,9 @@ public class MainActivity extends Activity {
         penButton.setText(pen ? "Desligar" : "Ligar correção");
         penButton.setEnabled(!busy && !testing && !app.pen.starting);
         ratioButton.setText(app.pen.keepsRatio() ? "Área: proporção da tela" : "Área: mesa inteira (estica)");
-        alignButton.setText("Posição: " + new String[]{"esquerda ou topo", "centro", "direita ou base"}[app.pen.align()]);
-        alignButton.setVisibility(pen && app.pen.keepsRatio() ? View.VISIBLE : View.GONE);
-        int now = app.pen.direction();
-        for (int i = 0; i < 4; i++) {
-            direction[i].setRatio(app.pen.tabletRatio());
-            direction[i].setChosen(i == now);
-        }
-        for (View v : new View[]{directions, calibrateButton, ratioButton})
-            v.setVisibility(pen ? View.VISIBLE : View.GONE);
+        areaCard.setVisibility(pen ? View.VISIBLE : View.GONE);
+        directionCard.setVisibility(pen ? View.VISIBLE : View.GONE);
+        if (pen) refreshArea();
         accessButton.setEnabled(!busy);
         applyButton.setEnabled(!busy && !testing);
         resetButton.setEnabled(!busy);
