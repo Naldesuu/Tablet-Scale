@@ -144,7 +144,7 @@ public class TestActivity extends Activity {
     private void copy() {
         App app = (App) getApplication();
         Point p = app.screen.physical(), c = app.screen.current();
-        StringBuilder s = new StringBuilder("Tablet Scale 2.1, correção " + (((App) getApplication()).pen.active ? "ligada" : "desligada") + "\n");
+        StringBuilder s = new StringBuilder("Tablet Scale 2.2, correção " + (((App) getApplication()).pen.active ? "ligada" : "desligada") + "\n");
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append('\n');
         s.append("Painel ").append(p.x).append('x').append(p.y)

@@ -337,9 +337,9 @@ final class PenController {
 
         Cursor(Context c) {
             super(c);
-            style = new CursorStyle(app.prefs);
+            style = new CursorStyle(app);
             size = Ui.dp(c, style.sizeDp);
-            lp = new WindowManager.LayoutParams(size, size,
+            lp = new WindowManager.LayoutParams(style.width(size), style.height(size),
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -356,9 +356,10 @@ final class PenController {
         }
 
         void restyle() {
-            style = new CursorStyle(app.prefs);
+            style = new CursorStyle(app);
             size = Ui.dp(getContext(), style.sizeDp);
-            lp.width = lp.height = size;
+            lp.width = style.width(size);
+            lp.height = style.height(size);
             place.run();
             setVisibility(style.shows(near, down) ? VISIBLE : INVISIBLE);
             invalidate();
@@ -368,8 +369,8 @@ final class PenController {
             @Override public void run() {
                 queued = false;
                 if (cursor != Cursor.this) return;
-                lp.x = Math.round(x - size / 2f);
-                lp.y = Math.round(y - size / 2f);
+                lp.x = Math.round(x - style.tipLeft(size));
+                lp.y = Math.round(y - style.tipTop(size));
                 wm.updateViewLayout(Cursor.this, lp);
             }
         };
@@ -390,7 +391,8 @@ final class PenController {
         }
 
         @Override protected void onDraw(Canvas c) {
-            style.draw(c, getWidth() / 2f, getHeight() / 2f, getWidth(), down);
+            int wait = style.draw(c, style.tipLeft(size), style.tipTop(size), size, down);
+            if (wait > 0 && getVisibility() == VISIBLE) postInvalidateDelayed(wait);
         }
     }
 }

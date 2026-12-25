@@ -22,6 +22,8 @@ public class App extends Application {
     SharedPreferences prefs;
     ScreenControl screen;
     PenController pen;
+    /** Ponteiro importado; null se não houver ou enquanto carrega. */
+    volatile CustomCursor custom;
     final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
@@ -46,6 +48,12 @@ public class App extends Application {
         prefs = getSharedPreferences("mesatela", MODE_PRIVATE);
         screen = new ScreenControl(this, prefs);
         pen = new PenController(this);
+        final java.io.File saved = cursorFile();
+        if (saved.exists()) background(() -> {
+            try (java.io.InputStream in = new java.io.FileInputStream(saved)) {
+                custom = CustomCursor.read(CustomCursor.readAll(in, CustomCursor.MAX_FILE));
+            } catch (Exception e) { android.util.Log.w("TabletScale", "ponteiro", e); }
+        }, err -> pen.restyle());
         // O processo morreu no meio de um teste: desfaz.
         if (prefs.getBoolean("pending", false)) reset(null);
         getSystemService(InputManager.class).registerInputDeviceListener(
@@ -129,6 +137,29 @@ public class App extends Application {
                 if (err != null) lastMessage = err;
             });
         }
+    }
+
+    // ---------- ponteiro do usuário ----------
+
+    private java.io.File cursorFile() { return new java.io.File(getFilesDir(), "ponteiro.bin"); }
+
+    /** Confere, guarda e passa a usar o ponteiro. */
+    void useCursor(CustomCursor.Item item, Done cb) {
+        background(() -> {
+            try {
+                CustomCursor c = CustomCursor.read(item.raw);
+                java.io.File tmp = new java.io.File(getFilesDir(), "ponteiro.tmp");
+                try (java.io.OutputStream o = new java.io.FileOutputStream(tmp)) { o.write(item.raw); }
+                if (!tmp.renameTo(cursorFile())) throw new java.io.IOException("renomear");
+                custom = c;
+                prefs.edit().putString("cursor_name", item.name)
+                        .putInt("cursor_shape", CursorStyle.CUSTOM).putInt("cursor_tip", 0).commit();
+            } catch (CursorFile.Bad e) {
+                throw new ScreenControl.ScreenException(e.getMessage());
+            } catch (java.io.IOException e) {
+                throw new ScreenControl.ScreenException("Não consegui guardar o ponteiro: " + e.getMessage());
+            }
+        }, err -> { pen.restyle(); cb.done(err); });
     }
 
     void changed() { if (onChange != null) onChange.run(); }

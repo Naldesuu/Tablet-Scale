@@ -31,3 +31,7 @@ Se algo der errado, desconecte a mesa ou toque em **Desligar** na notificação:
 - Antes de desinstalar o app, toque em **Voltar ao normal**: a resolução é do sistema e não volta sozinha.
 
 A chave `app/mesatela.jks` serve só para uso pessoal. Troque antes de publicar em loja.
+
+## Ponteiro próprio
+Em **Cursor**, toque em **Usar um ponteiro do Windows** e escolha um `.cur`, `.ani`, `.png` ou um `.zip` com vários.
+Os ponteiros têm autor: não inclua pacotes de outras pessoas dentro do app se for publicá-lo.

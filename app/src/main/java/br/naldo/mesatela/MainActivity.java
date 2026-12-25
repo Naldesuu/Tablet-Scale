@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private LinearLayout sides;
     private Switch autoSwitch;
     private ScrollView scroll;
+    private Runnable showShape;
     private final Runnable onChange = this::refresh;
     private final App.OnTablet onTablet = this::showTablet;
     private LinearLayout directions;
@@ -396,19 +397,23 @@ public class MainActivity extends Activity {
                 c.drawRect(0, 0, half, getHeight(), bg);
                 bg.setColor(0xFF000000);
                 c.drawRect(half, 0, getWidth(), getHeight(), bg);
-                CursorStyle s = new CursorStyle(app.prefs);
-                float size = Ui.dp(getContext(), s.sizeDp);
-                s.draw(c, half / 2, getHeight() / 2f, size, false);
-                s.draw(c, half * 1.5f, getHeight() / 2f, size, false);
+                CursorStyle s = new CursorStyle(app);
+                int size = Ui.dp(getContext(), s.sizeDp);
+                // Centraliza a imagem inteira, esteja a ponta onde estiver.
+                float x = half / 2 - s.width(size) / 2f + s.tipLeft(size);
+                float y = getHeight() / 2f - s.height(size) / 2f + s.tipTop(size);
+                int wait = s.draw(c, x, y, size, false);
+                s.draw(c, x + half, y, size, false);
+                if (wait > 0 && isShown()) postInvalidateDelayed(wait);
             }
         };
         card.addView(preview, sized(Ui.row(this, 10), 80));
         final Runnable changed = () -> { preview.invalidate(); app.pen.restyle(); };
 
         final Button mode = Ui.button(this, "", false, null);
-        mode.setText("Mostrar: " + CursorStyle.MODES[new CursorStyle(app.prefs).mode]);
+        mode.setText("Mostrar: " + CursorStyle.MODES[new CursorStyle(app).mode]);
         mode.setOnClickListener(v -> {
-            int next = (new CursorStyle(app.prefs).mode + 1) % CursorStyle.MODES.length;
+            int next = (new CursorStyle(app).mode + 1) % CursorStyle.MODES.length;
             app.prefs.edit().putInt("cursor_mode", next).apply();
             mode.setText("Mostrar: " + CursorStyle.MODES[next]);
             changed.run();
@@ -418,9 +423,10 @@ public class MainActivity extends Activity {
         final TextView colorName = Ui.text(this, "", 15, Ui.TEXT);
         card.addView(colorName, Ui.row(this, 12));
         LinearLayout colors = null;
+        final LinearLayout[] rows = new LinearLayout[(CursorStyle.COLORS.length + 3) / 4];
         final View[] dots = new View[CursorStyle.COLORS.length];
         final Runnable mark = () -> {
-            int now = new CursorStyle(app.prefs).color;
+            int now = new CursorStyle(app).color;
             for (int i = 0; i < dots.length; i++) {
                 boolean on = CursorStyle.COLORS[i] == now;
                 android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
@@ -435,6 +441,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < dots.length; i++) {
             if (i % 4 == 0) {
                 colors = new LinearLayout(this);
+                rows[i / 4] = colors;
                 card.addView(colors, Ui.row(this, 8));
             }
             final int color = CursorStyle.COLORS[i];
@@ -452,20 +459,42 @@ public class MainActivity extends Activity {
         mark.run();
 
         final Button shape = Ui.button(this, "", false, null);
-        shape.setText("Formato: " + CursorStyle.SHAPES[new CursorStyle(app.prefs).shape]);
-        shape.setOnClickListener(v -> {
-            int next = (new CursorStyle(app.prefs).shape + 1) % CursorStyle.SHAPES.length;
-            app.prefs.edit().putInt("cursor_shape", next).apply();
-            shape.setText("Formato: " + CursorStyle.SHAPES[next]);
+        final Button tip = Ui.button(this, "", false, null);
+        final TextView fileName = Ui.text(this, "", 14, Ui.DIM);
+        final LinearLayout[] colorRows = rows;
+        showShape = () -> {
+            boolean own = new CursorStyle(app).shape == CursorStyle.CUSTOM;
+            shape.setText("Formato: " + CursorStyle.SHAPES[new CursorStyle(app).shape]);
+            tip.setText("Ponta: " + CursorStyle.TIPS[app.prefs.getInt("cursor_tip", 0) % CursorStyle.TIPS.length]);
+            fileName.setText("Usando " + app.prefs.getString("cursor_name", ""));
+            tip.setVisibility(own ? View.VISIBLE : View.GONE);
+            fileName.setVisibility(own ? View.VISIBLE : View.GONE);
+            colorName.setVisibility(own ? View.GONE : View.VISIBLE);
+            for (LinearLayout row : colorRows) row.setVisibility(own ? View.GONE : View.VISIBLE);
             changed.run();
+        };
+        shape.setOnClickListener(v -> {
+            int count = app.custom == null ? CursorStyle.CUSTOM : CursorStyle.CUSTOM + 1;
+            app.prefs.edit().putInt("cursor_shape", (new CursorStyle(app).shape + 1) % count).apply();
+            showShape.run();
+        });
+        tip.setOnClickListener(v -> {
+            app.prefs.edit().putInt("cursor_tip",
+                    (app.prefs.getInt("cursor_tip", 0) + 1) % CursorStyle.TIPS.length).apply();
+            showShape.run();
         });
         card.addView(shape, Ui.row(this, 12));
+        card.addView(Ui.button(this, "Usar um ponteiro do Windows", false, v -> pickCursor()), Ui.row(this, 8));
+        card.addView(Ui.text(this, "Aceita .cur, .ani, .png ou um .zip com vários.", 13, Ui.DIM), Ui.row(this, 4));
+        card.addView(fileName, Ui.row(this, 4));
+        card.addView(tip, Ui.row(this, 8));
+        showShape.run();
 
         card.addView(Ui.text(this, "Tamanho", 15, Ui.TEXT), Ui.row(this, 12));
         SeekBar size = new SeekBar(this);
         size.setContentDescription("Tamanho do cursor");
         size.setMax(CursorStyle.MAX_SIZE - CursorStyle.MIN_SIZE);
-        size.setProgress(new CursorStyle(app.prefs).sizeDp - CursorStyle.MIN_SIZE);
+        size.setProgress(new CursorStyle(app).sizeDp - CursorStyle.MIN_SIZE);
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
                 if (!user) return;
@@ -477,6 +506,95 @@ public class MainActivity extends Activity {
         });
         card.addView(size, sized(Ui.row(this, 4), 48));
         return card;
+    }
+
+    // ---------- ponteiro do usuário ----------
+
+    private static final int PICK_CURSOR = 7;
+
+    private void pickCursor() {
+        // Tipo livre: o Android não conhece .cur nem .ani e os esconderia.
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, PICK_CURSOR); }
+        catch (android.content.ActivityNotFoundException e) { say("Este celular não tem um seletor de arquivos."); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_CURSOR || result != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        final java.util.List<CustomCursor.Item> found = new java.util.ArrayList<>();
+        say("Abrindo o ponteiro…");
+        app.background(() -> {
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException();
+                found.addAll(CustomCursor.open(fileName(uri), CustomCursor.readAll(in, CustomCursor.MAX_FILE)));
+            } catch (CursorFile.Bad e) {
+                throw new ScreenControl.ScreenException(e.getMessage());
+            } catch (java.io.IOException | RuntimeException e) {
+                throw new ScreenControl.ScreenException("Não consegui ler esse arquivo.");
+            }
+        }, err -> {
+            if (err != null) say(err);
+            else if (found.size() == 1) useCursor(found.get(0));
+            else if (!isFinishing() && !isDestroyed()) { say(""); chooseFrom(found); }
+        });
+    }
+
+    private String fileName(android.net.Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException ignored) { /* o nome é só enfeite */ }
+        return "ponteiro";
+    }
+
+    private void useCursor(CustomCursor.Item item) {
+        app.useCursor(item, err -> {
+            say(err == null ? "Ponteiro trocado." : err);
+            showShape.run();
+        });
+    }
+
+    /** Lista do pacote, com a imagem de cada ponteiro. */
+    private void chooseFrom(java.util.List<CustomCursor.Item> items) {
+        final int side = Ui.dp(this, 40);
+        android.widget.ArrayAdapter<CustomCursor.Item> list =
+                new android.widget.ArrayAdapter<CustomCursor.Item>(this, 0, items) {
+            private final java.util.Map<Integer, CustomCursor> seen = new java.util.HashMap<>();
+            @Override public View getView(int at, View old, android.view.ViewGroup parent) {
+                CustomCursor c = seen.get(at);
+                if (c == null && !seen.containsKey(at)) {
+                    try { c = CustomCursor.read(getItem(at).raw); } catch (CursorFile.Bad ignored) { }
+                    seen.put(at, c);
+                }
+                final CustomCursor cursor = c;
+                LinearLayout row = new LinearLayout(getContext());
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                int p = Ui.dp(getContext(), 12);
+                row.setPadding(p * 2, p, p * 2, p);
+                View image = new View(getContext()) {
+                    private final android.graphics.Paint paint = new android.graphics.Paint();
+                    @Override protected void onDraw(android.graphics.Canvas g) {
+                        if (cursor == null) return;
+                        float s = (float) getWidth() / Math.max(cursor.width, cursor.height);
+                        cursor.draw(g, getWidth() / 2f, getHeight() / 2f, s, .5f, .5f, 0, paint);
+                    }
+                };
+                image.setBackgroundColor(0xFF7B8594);
+                row.addView(image, new LinearLayout.LayoutParams(side, side));
+                TextView name = Ui.text(getContext(), getItem(at).name + (cursor == null ? " (não abre)"
+                        : cursor.animated() ? " (animado)" : ""), 15, Ui.TEXT);
+                name.setPadding(p, 0, 0, 0);
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                return row;
+            }
+        };
+        new android.app.AlertDialog.Builder(this).setTitle("Escolha o ponteiro")
+                .setAdapter(list, (d, at) -> useCursor(items.get(at)))
+                .setNegativeButton("Cancelar", null).show();
     }
 
     private LinearLayout.LayoutParams sized(LinearLayout.LayoutParams lp, int dp) {
