@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
         Shizuku.addBinderDeadListener(binderOff);
         Shizuku.addRequestPermissionResultListener(permission);
         app.onChange = this::refresh;
+        app.onTablet = this::showTablet;
     }
 
     @Override protected void onDestroy() {
@@ -52,10 +53,18 @@ public class MainActivity extends Activity {
         Shizuku.removeBinderDeadListener(binderOff);
         Shizuku.removeRequestPermissionResultListener(permission);
         app.onChange = null;
+        app.onTablet = null;
         super.onDestroy();
     }
 
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        app.visible = true;
+        refresh();
+        app.scheduleAuto();
+    }
+
+    @Override protected void onPause() { app.visible = false; super.onPause(); }
 
     /** A densidade pode ter mudado: refaz a tela mantendo o que foi digitado. */
     @Override public void onConfigurationChanged(Configuration c) {
@@ -98,7 +107,7 @@ public class MainActivity extends Activity {
         scroll.addView(col);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        col.addView(Ui.text(this, "Mesa Tela", 26, Ui.TEXT));
+        col.addView(Ui.text(this, "Tablet Scale", 26, Ui.TEXT));
         sizeText = Ui.text(this, "", 15, Ui.DIM);
         col.addView(sizeText, Ui.row(this, 2));
 
@@ -115,6 +124,13 @@ public class MainActivity extends Activity {
         tabletW = field(app.prefs.getString("tablet_w", "16"), true, "Largura da mesa em centímetros");
         tabletH = field(app.prefs.getString("tablet_h", "10"), true, "Altura da mesa em centímetros");
         card.addView(pair(tabletW, tabletH), Ui.row(this, 8));
+        card.addView(Ui.button(this, "Detectar mesa", false, v -> {
+            say("Procurando a mesa…");
+            app.detect(t -> {
+                if (t != null && t.hasSize()) app.remember(t);
+                showTablet(t);
+            });
+        }), Ui.row(this, 8));
         LinearLayout presets = new LinearLayout(this);
         int[][] ratios = {{16, 10}, {16, 9}, {4, 3}};
         for (int i = 0; i < ratios.length; i++) {
@@ -143,6 +159,15 @@ public class MainActivity extends Activity {
         col.addView(Ui.button(this, "Medir alcance da caneta", false,
                 v -> startActivity(new Intent(this, TestActivity.class))), Ui.row(this, 12));
 
+        Switch auto = new Switch(this);
+        auto.setText("Ajustar sozinho ao conectar a mesa");
+        auto.setTextSize(15);
+        auto.setTextColor(Ui.TEXT);
+        auto.setMinHeight(Ui.dp(this, 48));
+        auto.setChecked(app.prefs.getBoolean("auto", true));
+        auto.setOnCheckedChangeListener((v, on) -> app.prefs.edit().putBoolean("auto", on).apply());
+        col.addView(auto, Ui.row(this, 12));
+
         Switch boot = new Switch(this);
         boot.setText("Voltar ao normal ao reiniciar o celular");
         boot.setTextSize(15);
@@ -151,7 +176,7 @@ public class MainActivity extends Activity {
         boot.setChecked(app.prefs.getBoolean("reset_on_boot", true));
         boot.setOnCheckedChangeListener((v, on) ->
                 app.prefs.edit().putBoolean("reset_on_boot", on).apply());
-        col.addView(boot, Ui.row(this, 12));
+        col.addView(boot, Ui.row(this, 4));
 
         TextView sos = Ui.text(this, "Se a tela ficar ruim: aperte volume para baixo durante o teste. "
                 + "Pelo PC: adb shell wm size reset", 13, Ui.DIM);
@@ -197,6 +222,23 @@ public class MainActivity extends Activity {
     }
 
     // ---------- ações ----------
+
+    private void showTablet(TabletDetector.Tablet t) {
+        if (t == null) {
+            say("Nenhuma mesa encontrada. Confira o cabo OTG.");
+        } else if (!t.hasSize()) {
+            say(t.name + " não informou o tamanho. Digite a área ativa em cm"
+                    + (ScreenControl.shizukuAllowed() ? "." : ", ou ligue o Shizuku e detecte de novo."));
+        } else {
+            String w = app.prefs.getString("tablet_w", ""), h = app.prefs.getString("tablet_h", "");
+            filling = true;
+            tabletW.setText(w);
+            filling = false;
+            tabletH.setText(h); // recalcula a resolução
+            say(t.name + (t.inMm ? ": " + w + " × " + h + " cm."
+                    : ": só a proporção foi informada, " + w + " × " + h + "."));
+        }
+    }
 
     private static double number(EditText e) {
         try { return Double.parseDouble(e.getText().toString().trim().replace(',', '.')); }
@@ -244,7 +286,7 @@ public class MainActivity extends Activity {
             else say("Não consegui abrir o Shizuku. Abra pelo ícone dele e inicie o serviço.");
         } else if (!ScreenControl.shizukuAllowed()) {
             if (Shizuku.shouldShowRequestPermissionRationale())
-                say("O pedido foi negado antes. Libere o Mesa Tela dentro do Shizuku, em Aplicativos autorizados.");
+                say("O pedido foi negado antes. Libere o Tablet Scale dentro do Shizuku, em Aplicativos autorizados.");
             else Shizuku.requestPermission(1);
         } else grant();
     }
@@ -253,7 +295,8 @@ public class MainActivity extends Activity {
         if (app.screen.hasPermanentAccess()) return;
         busy = true;
         say("Liberando…");
-        app.grant(err -> { busy = false; say(err == null ? "Pronto. Não precisa mais do Shizuku." : err); });
+        app.grant(err -> { busy = false; say(err == null ? "Pronto. O Shizuku não é mais necessário para trocar a resolução." : err);
+            app.scheduleAuto(); });
         refresh();
     }
 

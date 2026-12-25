@@ -2,6 +2,8 @@ package br.naldo.mesatela;
 
 import android.app.Application;
 import android.content.SharedPreferences;
+import android.graphics.Point;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +28,11 @@ public class App extends Application {
     int secondsLeft;
     Runnable onChange;   // tela principal aberta
     String lastMessage = "";
+    boolean visible;     // tela principal em primeiro plano
+    interface OnTablet { void found(TabletDetector.Tablet t); }
+    OnTablet onTablet;
+    private String handled;      // mesa que já foi tratada nesta conexão
+    private boolean autoApplied; // a troca atual veio do ajuste automático
 
     @Override public void onCreate() {
         super.onCreate();
@@ -37,6 +44,78 @@ public class App extends Application {
         screen = new ScreenControl(this, prefs);
         // O processo morreu no meio de um teste: desfaz.
         if (prefs.getBoolean("pending", false)) reset(null);
+        if (android.os.Process.myUid() == getApplicationInfo().uid) {
+            getSystemService(InputManager.class).registerInputDeviceListener(
+                    new InputManager.InputDeviceListener() {
+                        @Override public void onInputDeviceAdded(int id) { scheduleAuto(); }
+                        @Override public void onInputDeviceRemoved(int id) { scheduleAuto(); }
+                        @Override public void onInputDeviceChanged(int id) { }
+                    }, main);
+        }
+    }
+
+    // ---------- mesa ----------
+
+    private final Runnable auto = () -> detect(this::autoAdjust);
+
+    /** Espera a mesa terminar de se registrar; ela costuma aparecer como vários dispositivos. */
+    void scheduleAuto() {
+        main.removeCallbacks(auto);
+        main.postDelayed(auto, 1000);
+    }
+
+    void detect(OnTablet cb) {
+        io.execute(() -> {
+            TabletDetector.Tablet t = null;
+            try { t = TabletDetector.detect(screen); } catch (Throwable ignored) { }
+            final TabletDetector.Tablet found = t;
+            main.post(() -> cb.found(found));
+        });
+    }
+
+    /** Guarda o tamanho nos campos da tela principal. */
+    void remember(TabletDetector.Tablet t) {
+        double w = t.w / 10, h = t.h / 10;
+        if (!t.inMm) { h = 10 * Math.min(t.w, t.h) / Math.max(t.w, t.h); w = 10; }
+        prefs.edit().putString("tablet_w", String.format(java.util.Locale.ROOT, t.inMm ? "%.1f" : "%.2f", w))
+                .putString("tablet_h", String.format(java.util.Locale.ROOT, t.inMm ? "%.1f" : "%.2f", h)).commit();
+    }
+
+    private void autoAdjust(TabletDetector.Tablet t) {
+        if (t == null) {
+            handled = null;
+            if (autoApplied) reset(err -> lastMessage = err == null
+                    ? "Mesa desconectada: tela no tamanho original." : err);
+            return;
+        }
+        if (t.descriptor.equals(handled)) return;
+        if (!t.hasSize()) {
+            handled = t.descriptor;
+            if (onTablet != null) onTablet.found(t);
+            return;
+        }
+        remember(t);
+        if (onTablet != null) onTablet.found(t);
+        if (!prefs.getBoolean("auto", true) || !screen.hasPermanentAccess() || secondsLeft > 0) return;
+        Point p = screen.physical();
+        int[] s = Fit.insidePanel(p.x, p.y, t.w, t.h);
+        boolean confirmed = prefs.getInt("saved_w", 0) == s[0] && prefs.getInt("saved_h", 0) == s[1];
+        if (new Point(s[0], s[1]).equals(screen.current())) {
+            handled = t.descriptor;
+        } else if (confirmed) {
+            handled = t.descriptor;
+            background(() -> screen.apply(s[0], s[1]), err -> {
+                autoApplied = err == null;
+                lastMessage = err == null ? "Mesa conectada: resolução ajustada." : err;
+            });
+        } else if (visible) {
+            // Resolução nova: passa pelo teste de 15 s, que precisa da tela aberta.
+            handled = t.descriptor;
+            tryOut(s[0], s[1], err -> {
+                autoApplied = err == null;
+                if (err != null) lastMessage = err;
+            });
+        }
     }
 
     void changed() { if (onChange != null) onChange.run(); }
@@ -63,6 +142,7 @@ public class App extends Application {
     void tryOut(int w, int h, Done cb) {
         main.removeCallbacks(tick);
         secondsLeft = 0;
+        autoApplied = false;
         background(() -> {
             prefs.edit().putBoolean("pending", true).putInt("try_w", w).putInt("try_h", h).commit();
             try { screen.apply(w, h); }
@@ -105,6 +185,7 @@ public class App extends Application {
 
     void reset(Done cb) {
         secondsLeft = 0;
+        autoApplied = false;
         main.removeCallbacks(tick);
         background(() -> {
             screen.reset();

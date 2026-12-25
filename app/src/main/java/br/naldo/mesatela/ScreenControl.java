@@ -24,7 +24,7 @@ import rikka.shizuku.Shizuku;
  * apply() e reset() bloqueiam: chame fora da thread principal.
  */
 final class ScreenControl {
-    private static final String TAG = "MesaTela";
+    private static final String TAG = "TabletScale";
     private static final String DENSITY_BEFORE = "density_before";
     private static final int USER_CURRENT = -2;
 
@@ -148,7 +148,7 @@ final class ScreenControl {
         return s;
     }
 
-    private void sh(String... cmd) throws ScreenException {
+    private String sh(String... cmd) throws ScreenException {
         String r;
         try { r = connect().exec(cmd); }
         catch (android.os.RemoteException e) {
@@ -165,7 +165,11 @@ final class ScreenControl {
             throw new ScreenException("Erro do sistema: "
                     + (text.length() > 300 ? text.substring(0, 300) : text));
         }
+        return text;
     }
+
+    /** Dispositivos de entrada como o kernel os vê. */
+    String rawInputInfo() throws ScreenException { return sh("getevent", "-lp"); }
 
     /** Usa o Shizuku uma vez para o app não precisar mais dele. */
     void grantPermanentAccess() throws ScreenException {

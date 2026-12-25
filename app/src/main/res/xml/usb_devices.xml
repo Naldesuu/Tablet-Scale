@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fabricantes comuns de mesas digitalizadoras (números em decimal). -->
+<resources>
+    <usb-device vendor-id="9580" />   <!-- Huion, Gaomon -->
+    <usb-device vendor-id="10429" />  <!-- XP-Pen, UGEE -->
+    <usb-device vendor-id="1386" />   <!-- Wacom -->
+    <usb-device vendor-id="21827" />  <!-- UC-Logic -->
+    <usb-device vendor-id="12267" />  <!-- VEIKK -->
+    <usb-device vendor-id="2290" />   <!-- 10moons -->
+</resources>

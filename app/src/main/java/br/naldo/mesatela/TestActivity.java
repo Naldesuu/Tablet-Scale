@@ -144,7 +144,7 @@ public class TestActivity extends Activity {
     private void copy() {
         App app = (App) getApplication();
         Point p = app.screen.physical(), c = app.screen.current();
-        StringBuilder s = new StringBuilder("Mesa Tela 1.0\n");
+        StringBuilder s = new StringBuilder("Tablet Scale 1.1\n");
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append('\n');
         s.append("Painel ").append(p.x).append('x').append(p.y)
@@ -161,10 +161,11 @@ public class TestActivity extends Activity {
                     d.getVendorId(), d.getProductId(), d.getSources()));
             InputDevice.MotionRange x = d.getMotionRange(MotionEvent.AXIS_X), y = d.getMotionRange(MotionEvent.AXIS_Y);
             if (x != null && y != null) s.append(" X ").append(x.getMin()).append("..").append(x.getMax())
-                    .append(" Y ").append(y.getMin()).append("..").append(y.getMax());
+                    .append(" Y ").append(y.getMin()).append("..").append(y.getMax())
+                    .append(" res ").append(x.getResolution()).append('/').append(y.getResolution());
             s.append('\n');
         }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Mesa Tela", s));
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Tablet Scale", s));
         Toast.makeText(this, "Dados copiados", Toast.LENGTH_SHORT).show();
     }
 

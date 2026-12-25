@@ -19,7 +19,7 @@ public class ScreenTile extends TileService {
     @Override public void onClick() {
         App app = app();
         if (!app.screen.isChanged() && !app.hasSaved()) {
-            toast("Abra o Mesa Tela e confirme uma resolução primeiro.");
+            toast("Abra o Tablet Scale e confirme uma resolução primeiro.");
             return;
         }
         app.toggle(err -> {
