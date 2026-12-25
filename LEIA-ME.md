@@ -1,0 +1,24 @@
+# Mesa Tela
+
+Muda a resolução do Android para a proporção da mesa digitalizadora.
+
+## Gerar o APK
+1. Crie um repositório no GitHub e envie o conteúdo deste zip, incluindo a pasta `.github`.
+2. Abra a aba **Actions** e espere **Gerar APK** terminar.
+3. Baixe **MesaTela-apk** e instale o APK.
+
+## Usar
+1. Xiaomi/Redmi: ligue **Depuração USB (configurações de segurança)** nas Opções do desenvolvedor.
+2. Inicie o Shizuku e toque em **Liberar acesso** no app. Só é preciso uma vez por instalação.
+3. Digite o tamanho da área ativa da mesa e toque em **Testar por 15 segundos**.
+4. Toque em **Manter** se ficou bom. Sem resposta, a tela volta sozinha.
+5. Use **Medir alcance da caneta** antes e depois para comparar.
+
+O botão **Mesa Tela** das Configurações rápidas liga e desliga a resolução salva.
+
+## Emergência
+- Volume para baixo durante o teste desfaz a troca.
+- Pelo PC: `adb shell wm size reset` e `adb shell wm density reset`.
+- Antes de desinstalar o app, toque em **Voltar ao normal**: a resolução é do sistema e não volta sozinha.
+
+A chave `app/mesatela.jks` serve só para uso pessoal. Troque antes de publicar em loja.

@@ -1,0 +1,237 @@
+package br.naldo.mesatela;
+
+import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Point;
+import android.os.IBinder;
+import android.util.Log;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import rikka.shizuku.Shizuku;
+
+/**
+ * Muda a resolução. Dois caminhos:
+ *  1. direto, quando o app já tem WRITE_SECURE_SETTINGS (não depende do Shizuku);
+ *  2. pelo Shizuku, que também concede essa permissão para as próximas vezes.
+ * apply() e reset() bloqueiam: chame fora da thread principal.
+ */
+final class ScreenControl {
+    private static final String TAG = "MesaTela";
+    private static final String DENSITY_BEFORE = "density_before";
+    private static final int USER_CURRENT = -2;
+
+    static final class ScreenException extends Exception {
+        ScreenException(String m) { super(m); }
+    }
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+    private volatile IShell shell;
+
+    ScreenControl(Context ctx, SharedPreferences prefs) {
+        this.ctx = ctx;
+        this.prefs = prefs;
+    }
+
+    // ---------- leitura ----------
+
+    private static Object wm() throws Exception {
+        return Class.forName("android.view.WindowManagerGlobal")
+                .getMethod("getWindowManagerService").invoke(null);
+    }
+
+    private static Object call(String name, Class<?>[] types, Object... args) throws Exception {
+        try {
+            Method m = Class.forName("android.view.IWindowManager").getMethod(name, types);
+            return m.invoke(wm(), args);
+        } catch (InvocationTargetException e) {
+            Throwable c = e.getCause();
+            throw c instanceof Exception ? (Exception) c : e;
+        }
+    }
+
+    private Point size(String method) {
+        try {
+            Point p = new Point();
+            call(method, new Class<?>[]{int.class, Point.class}, 0, p);
+            if (p.x > 0 && p.y > 0) return p;
+        } catch (Exception e) {
+            Log.w(TAG, method, e);
+        }
+        return null;
+    }
+
+    /** Tamanho real do painel, na orientação natural. */
+    Point physical() {
+        Point p = size("getInitialDisplaySize");
+        if (p != null) return p;
+        android.view.Display.Mode m = ctx.getSystemService(
+                android.hardware.display.DisplayManager.class).getDisplay(0).getMode();
+        return new Point(m.getPhysicalWidth(), m.getPhysicalHeight());
+    }
+
+    /** Tamanho em uso agora, na orientação natural. */
+    Point current() {
+        Point p = size("getBaseDisplaySize");
+        if (p != null) return p;
+        p = new Point();
+        android.view.Display d = ctx.getSystemService(
+                android.hardware.display.DisplayManager.class).getDisplay(0);
+        d.getRealSize(p);
+        int r = d.getRotation();
+        return r == 1 || r == 3 ? new Point(p.y, p.x) : p;
+    }
+
+    boolean isChanged() { return !physical().equals(current()); }
+
+    private int density(String method) {
+        try {
+            return (Integer) call(method, new Class<?>[]{int.class}, 0);
+        } catch (Exception e) {
+            Log.w(TAG, method, e);
+            return 0;
+        }
+    }
+
+    // ---------- acesso ----------
+
+    boolean hasPermanentAccess() {
+        return ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    static boolean shizukuRunning() {
+        try { return Shizuku.pingBinder() && !Shizuku.isPreV11(); }
+        catch (Throwable t) { return false; }
+    }
+
+    static boolean shizukuAllowed() {
+        try {
+            return shizukuRunning()
+                    && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) { return false; }
+    }
+
+    private IShell connect() throws ScreenException {
+        IShell s = shell;
+        if (s != null && s.asBinder().pingBinder()) return s;
+        if (!shizukuRunning())
+            throw new ScreenException("O Shizuku não está rodando. Abra o Shizuku e inicie o serviço.");
+        if (!shizukuAllowed())
+            throw new ScreenException("Falta autorizar este app no Shizuku.");
+        final CountDownLatch latch = new CountDownLatch(1);
+        ServiceConnection conn = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName n, IBinder b) {
+                shell = IShell.Stub.asInterface(b);
+                latch.countDown();
+            }
+            @Override public void onServiceDisconnected(ComponentName n) { shell = null; }
+        };
+        try {
+            Shizuku.bindUserService(new Shizuku.UserServiceArgs(
+                    new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
+                    .daemon(false).processNameSuffix("shell").debuggable(false).version(1), conn);
+            latch.await(15, TimeUnit.SECONDS);
+        } catch (Throwable t) {
+            throw new ScreenException("Falha ao falar com o Shizuku: " + t.getMessage());
+        }
+        s = shell;
+        if (s == null) throw new ScreenException("O Shizuku não respondeu. Reinicie o serviço dele.");
+        return s;
+    }
+
+    private void sh(String... cmd) throws ScreenException {
+        String r;
+        try { r = connect().exec(cmd); }
+        catch (android.os.RemoteException e) {
+            shell = null;
+            throw new ScreenException("O Shizuku caiu no meio do comando.");
+        }
+        int nl = r.indexOf('\n');
+        String text = r.substring(nl + 1);
+        if (!r.startsWith("0\n") || text.contains("Exception")) {
+            if (text.contains("SecurityException"))
+                throw new ScreenException("O sistema recusou. Em Xiaomi/Redmi, ligue \"Depuração USB "
+                        + "(configurações de segurança)\" nas Opções do desenvolvedor, "
+                        + "reinicie o Shizuku e tente de novo.");
+            throw new ScreenException("Erro do sistema: "
+                    + (text.length() > 300 ? text.substring(0, 300) : text));
+        }
+    }
+
+    /** Usa o Shizuku uma vez para o app não precisar mais dele. */
+    void grantPermanentAccess() throws ScreenException {
+        if (hasPermanentAccess()) return;
+        sh("pm", "grant", ctx.getPackageName(), Manifest.permission.WRITE_SECURE_SETTINGS);
+        if (!hasPermanentAccess())
+            throw new ScreenException("O sistema não concedeu o acesso permanente.");
+    }
+
+    // ---------- escrita ----------
+
+    private interface Direct { void run() throws Exception; }
+
+    private void run(Direct direct, String... fallback) throws ScreenException {
+        if (hasPermanentAccess()) {
+            try { direct.run(); return; }
+            catch (Exception e) { Log.w(TAG, "caminho direto falhou", e); }
+        }
+        sh(fallback);
+    }
+
+    private void setSize(int w, int h) throws ScreenException {
+        run(() -> call("setForcedDisplaySize",
+                new Class<?>[]{int.class, int.class, int.class}, 0, w, h),
+                "wm", "size", w + "x" + h);
+    }
+
+    private void setDensity(int d) throws ScreenException {
+        run(() -> call("setForcedDisplayDensityForUser",
+                new Class<?>[]{int.class, int.class, int.class}, 0, d, USER_CURRENT),
+                "wm", "density", String.valueOf(d));
+    }
+
+    private void restoreDensity() throws ScreenException {
+        int before = prefs.getInt(DENSITY_BEFORE, 0);
+        if (before == 0) return;
+        if (before == density("getInitialDisplayDensity"))
+            run(() -> call("clearForcedDisplayDensityForUser",
+                    new Class<?>[]{int.class, int.class}, 0, USER_CURRENT),
+                    "wm", "density", "reset");
+        else setDensity(before);
+        prefs.edit().remove(DENSITY_BEFORE).commit();
+    }
+
+    /** A densidade só muda se a largura mudar, para os botões manterem o tamanho relativo. */
+    void apply(int w, int h) throws ScreenException {
+        // Garante que dá para desfazer mesmo que o Shizuku caia depois da troca.
+        if (!hasPermanentAccess()) grantPermanentAccess();
+        Point phys = physical();
+        setSize(w, h);
+        int shortNew = Math.min(w, h), shortPhys = Math.min(phys.x, phys.y);
+        if (shortNew == shortPhys) {
+            restoreDensity();
+        } else {
+            int base = prefs.getInt(DENSITY_BEFORE, 0);
+            if (base == 0) base = density("getBaseDisplayDensity");
+            if (base > 0) {
+                prefs.edit().putInt(DENSITY_BEFORE, base).commit();
+                setDensity(Math.max(80, Math.round(base * (float) shortNew / shortPhys)));
+            }
+        }
+    }
+
+    void reset() throws ScreenException {
+        run(() -> call("clearForcedDisplaySize", new Class<?>[]{int.class}, 0),
+                "wm", "size", "reset");
+        restoreDensity();
+    }
+}

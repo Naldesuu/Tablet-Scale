@@ -1,0 +1,298 @@
+package br.naldo.mesatela;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Point;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.Locale;
+
+import rikka.shizuku.Shizuku;
+
+public class MainActivity extends Activity {
+    private App app;
+    private EditText tabletW, tabletH, pxW, pxH;
+    private TextView sizeText, accessText, message, countdown;
+    private Button accessButton, applyButton, resetButton;
+    private LinearLayout confirmBar;
+    private boolean busy, filling;
+
+    private final Shizuku.OnBinderReceivedListener binderOn = () -> runOnUiThread(this::refresh);
+    private final Shizuku.OnBinderDeadListener binderOff = () -> runOnUiThread(this::refresh);
+    private final Shizuku.OnRequestPermissionResultListener permission =
+            (code, result) -> runOnUiThread(() -> {
+                refresh();
+                if (ScreenControl.shizukuAllowed()) grant();
+            });
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        app = (App) getApplication();
+        build();
+        Shizuku.addBinderReceivedListenerSticky(binderOn);
+        Shizuku.addBinderDeadListener(binderOff);
+        Shizuku.addRequestPermissionResultListener(permission);
+        app.onChange = this::refresh;
+    }
+
+    @Override protected void onDestroy() {
+        Shizuku.removeBinderReceivedListener(binderOn);
+        Shizuku.removeBinderDeadListener(binderOff);
+        Shizuku.removeRequestPermissionResultListener(permission);
+        app.onChange = null;
+        super.onDestroy();
+    }
+
+    @Override protected void onResume() { super.onResume(); refresh(); }
+
+    /** A densidade pode ter mudado: refaz a tela mantendo o que foi digitado. */
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        String w = pxW.getText().toString(), h = pxH.getText().toString();
+        build();
+        filling = true;
+        pxW.setText(w);
+        pxH.setText(h);
+        filling = false;
+        refresh();
+    }
+
+    // ---------- montagem ----------
+
+    private void build() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        confirmBar = new LinearLayout(this);
+        confirmBar.setOrientation(LinearLayout.VERTICAL);
+        confirmBar.setBackgroundColor(0xFF33291A);
+        int p = Ui.dp(this, 16);
+        confirmBar.setPadding(p, p, p, p);
+        countdown = Ui.text(this, "", 17, Ui.TEXT);
+        confirmBar.addView(countdown);
+        LinearLayout cr = new LinearLayout(this);
+        cr.addView(Ui.button(this, "Desfazer", false, v -> doReset()), Ui.cell(this, true));
+        cr.addView(Ui.button(this, "Manter", true, v -> {
+            app.lastMessage = "Resolução salva. Ela também fica no botão das Configurações rápidas.";
+            app.keep();
+        }), Ui.cell(this, false));
+        confirmBar.addView(cr, Ui.row(this, 12));
+        root.addView(confirmBar);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(p, p, p, p * 2);
+        scroll.addView(col);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        col.addView(Ui.text(this, "Mesa Tela", 26, Ui.TEXT));
+        sizeText = Ui.text(this, "", 15, Ui.DIM);
+        col.addView(sizeText, Ui.row(this, 2));
+
+        LinearLayout access = Ui.card(this);
+        accessText = Ui.text(this, "", 15, Ui.TEXT);
+        access.addView(accessText);
+        accessButton = Ui.button(this, "", true, v -> accessClick());
+        access.addView(accessButton, Ui.row(this, 12));
+        col.addView(access, Ui.row(this, 16));
+
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "Área ativa da mesa (cm)", 17, Ui.TEXT));
+        card.addView(Ui.text(this, "Largura e altura da parte onde a caneta funciona.", 13, Ui.DIM));
+        tabletW = field(app.prefs.getString("tablet_w", "16"), true, "Largura da mesa em centímetros");
+        tabletH = field(app.prefs.getString("tablet_h", "10"), true, "Altura da mesa em centímetros");
+        card.addView(pair(tabletW, tabletH), Ui.row(this, 8));
+        LinearLayout presets = new LinearLayout(this);
+        int[][] ratios = {{16, 10}, {16, 9}, {4, 3}};
+        for (int i = 0; i < ratios.length; i++) {
+            int[] r = ratios[i];
+            presets.addView(Ui.button(this, r[0] + ":" + r[1], false, v -> {
+                tabletW.setText(String.valueOf(r[0]));
+                tabletH.setText(String.valueOf(r[1]));
+            }), Ui.cell(this, i == 0));
+        }
+        card.addView(presets, Ui.row(this, 8));
+
+        card.addView(Ui.text(this, "Resolução a aplicar (px)", 17, Ui.TEXT), Ui.row(this, 20));
+        card.addView(Ui.text(this, "Calculada pela mesa. Pode mudar à mão.", 13, Ui.DIM));
+        pxW = field("", false, "Largura em pixels");
+        pxH = field("", false, "Altura em pixels");
+        card.addView(pair(pxW, pxH), Ui.row(this, 8));
+        applyButton = Ui.button(this, "Testar por " + App.CONFIRM_SECONDS + " segundos", true, v -> doApply());
+        card.addView(applyButton, Ui.row(this, 16));
+        resetButton = Ui.button(this, "Voltar ao normal", false, v -> doReset());
+        card.addView(resetButton, Ui.row(this, 8));
+        message = Ui.text(this, "", 14, Ui.ACCENT);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(message, Ui.row(this, 10));
+        col.addView(card, Ui.row(this, 12));
+
+        col.addView(Ui.button(this, "Medir alcance da caneta", false,
+                v -> startActivity(new Intent(this, TestActivity.class))), Ui.row(this, 12));
+
+        Switch boot = new Switch(this);
+        boot.setText("Voltar ao normal ao reiniciar o celular");
+        boot.setTextSize(15);
+        boot.setTextColor(Ui.TEXT);
+        boot.setMinHeight(Ui.dp(this, 48));
+        boot.setChecked(app.prefs.getBoolean("reset_on_boot", true));
+        boot.setOnCheckedChangeListener((v, on) ->
+                app.prefs.edit().putBoolean("reset_on_boot", on).apply());
+        col.addView(boot, Ui.row(this, 12));
+
+        TextView sos = Ui.text(this, "Se a tela ficar ruim: aperte volume para baixo durante o teste. "
+                + "Pelo PC: adb shell wm size reset", 13, Ui.DIM);
+        sos.setTextIsSelectable(true);
+        col.addView(sos, Ui.row(this, 8));
+
+        setContentView(root);
+
+        TextWatcher tw = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) { fillFromTablet(); }
+        };
+        tabletW.addTextChangedListener(tw);
+        tabletH.addTextChangedListener(tw);
+        fillFromTablet();
+    }
+
+    private EditText field(String value, boolean decimal, String label) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextColor(Ui.TEXT);
+        e.setTextSize(18);
+        e.setSingleLine();
+        e.setSelectAllOnFocus(true);
+        e.setContentDescription(label);
+        e.setMinHeight(Ui.dp(this, 48));
+        e.setInputType(InputType.TYPE_CLASS_NUMBER
+                | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        if (decimal) e.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));
+        return e;
+    }
+
+    private LinearLayout pair(EditText a, EditText b) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        r.addView(a, Ui.cell(this, true));
+        TextView x = Ui.text(this, "×", 18, Ui.DIM);
+        x.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        r.addView(x);
+        r.addView(b, Ui.cell(this, false));
+        return r;
+    }
+
+    // ---------- ações ----------
+
+    private static double number(EditText e) {
+        try { return Double.parseDouble(e.getText().toString().trim().replace(',', '.')); }
+        catch (NumberFormatException x) { return 0; }
+    }
+
+    private void fillFromTablet() {
+        if (filling) return;
+        double a = number(tabletW), b = number(tabletH);
+        if (a <= 0 || b <= 0) return;
+        Point p = app.screen.physical();
+        int[] s = Fit.insidePanel(p.x, p.y, a, b);
+        pxW.setText(String.valueOf(s[0]));
+        pxH.setText(String.valueOf(s[1]));
+        app.prefs.edit().putString("tablet_w", tabletW.getText().toString())
+                .putString("tablet_h", tabletH.getText().toString()).apply();
+    }
+
+    private void doApply() {
+        int w = (int) number(pxW), h = (int) number(pxH);
+        Point p = app.screen.physical();
+        String bad = Fit.problem(p.x, p.y, w, h);
+        if (bad != null) { say(bad); return; }
+        if (!app.screen.hasPermanentAccess() && !ScreenControl.shizukuAllowed()) {
+            say("Primeiro libere o acesso no cartão de cima.");
+            return;
+        }
+        busy = true;
+        say("Aplicando…");
+        app.tryOut(w, h, err -> { busy = false; say(err == null ? "" : err); });
+        refresh();
+    }
+
+    private void doReset() {
+        busy = true;
+        say("Voltando…");
+        app.reset(err -> { busy = false; say(err == null ? "Tela no tamanho original." : err); });
+        refresh();
+    }
+
+    private void accessClick() {
+        if (!ScreenControl.shizukuRunning()) {
+            Intent i = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (i != null) startActivity(i);
+            else say("Não consegui abrir o Shizuku. Abra pelo ícone dele e inicie o serviço.");
+        } else if (!ScreenControl.shizukuAllowed()) {
+            if (Shizuku.shouldShowRequestPermissionRationale())
+                say("O pedido foi negado antes. Libere o Mesa Tela dentro do Shizuku, em Aplicativos autorizados.");
+            else Shizuku.requestPermission(1);
+        } else grant();
+    }
+
+    private void grant() {
+        if (app.screen.hasPermanentAccess()) return;
+        busy = true;
+        say("Liberando…");
+        app.grant(err -> { busy = false; say(err == null ? "Pronto. Não precisa mais do Shizuku." : err); });
+        refresh();
+    }
+
+    private void say(String s) { app.lastMessage = s; message.setText(s); }
+
+    private void refresh() {
+        Point phys = app.screen.physical(), cur = app.screen.current();
+        sizeText.setText(String.format(Locale.ROOT, phys.equals(cur)
+                ? "Tela em %d × %d, tamanho original" : "Tela em %d × %d (original %d × %d)",
+                cur.x, cur.y, phys.x, phys.y));
+
+        boolean testing = app.secondsLeft > 0;
+        confirmBar.setVisibility(testing ? View.VISIBLE : View.GONE);
+        countdown.setText("Ficou bom? Volta sozinho em " + app.secondsLeft + " s");
+
+        boolean ok = app.screen.hasPermanentAccess();
+        accessButton.setVisibility(ok ? View.GONE : View.VISIBLE);
+        if (ok) {
+            accessText.setText("Acesso liberado. O Shizuku pode ficar desligado.");
+        } else if (!ScreenControl.shizukuRunning()) {
+            accessText.setText("O Shizuku não está rodando. Ele só é necessário uma vez, para liberar o acesso.");
+            accessButton.setText("Abrir Shizuku");
+        } else {
+            accessText.setText("Shizuku encontrado. Libere o acesso uma vez e ele não será mais necessário.");
+            accessButton.setText("Liberar acesso");
+        }
+        accessButton.setEnabled(!busy);
+        applyButton.setEnabled(!busy && !testing);
+        resetButton.setEnabled(!busy);
+        applyButton.setAlpha(applyButton.isEnabled() ? 1f : .5f);
+        message.setText(app.lastMessage);
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        if (app.secondsLeft > 0
+                && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_BACK)) {
+            doReset();
+            return true;
+        }
+        return super.onKeyDown(code, e);
+    }
+}

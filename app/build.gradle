@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'br.naldo.mesatela'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'br.naldo.mesatela'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    // Chave fixa: assim um APK novo instala por cima do antigo.
+    signingConfigs {
+        debug {
+            storeFile file('mesatela.jks')
+            storePassword 'android'
+            keyAlias 'mesatela'
+            keyPassword 'android'
+        }
+    }
+    buildFeatures { aidl true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:4.3'
+}
