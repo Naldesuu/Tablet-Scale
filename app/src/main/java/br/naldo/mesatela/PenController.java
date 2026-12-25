@@ -333,7 +333,7 @@ final class PenController {
         private CursorStyle style;
         private int size;
         private float x, y;
-        private boolean down, queued;
+        private boolean near, down, queued;
 
         Cursor(Context c) {
             super(c);
@@ -360,6 +360,7 @@ final class PenController {
             size = Ui.dp(getContext(), style.sizeDp);
             lp.width = lp.height = size;
             place.run();
+            setVisibility(style.shows(near, down) ? VISIBLE : INVISIBLE);
             invalidate();
         }
 
@@ -376,14 +377,16 @@ final class PenController {
         void move(float nx, float ny, boolean visible, boolean nowDown) {
             x = nx;
             y = ny;
-            int v = visible ? VISIBLE : INVISIBLE;
+            near = visible;
+            boolean show = style.shows(visible, nowDown);
+            int v = show ? VISIBLE : INVISIBLE;
             if (getVisibility() != v) {
                 // Vai para o lugar certo antes de aparecer, senão pisca na posição antiga.
-                if (visible) place.run();
+                if (show) place.run();
                 setVisibility(v);
             }
             if (down != nowDown) { down = nowDown; invalidate(); }
-            if (!queued) { queued = true; postOnAnimation(place); }
+            if (show && !queued) { queued = true; postOnAnimation(place); }
         }
 
         @Override protected void onDraw(Canvas c) {

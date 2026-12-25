@@ -405,6 +405,16 @@ public class MainActivity extends Activity {
         card.addView(preview, sized(Ui.row(this, 10), 80));
         final Runnable changed = () -> { preview.invalidate(); app.pen.restyle(); };
 
+        final Button mode = Ui.button(this, "", false, null);
+        mode.setText("Mostrar: " + CursorStyle.MODES[new CursorStyle(app.prefs).mode]);
+        mode.setOnClickListener(v -> {
+            int next = (new CursorStyle(app.prefs).mode + 1) % CursorStyle.MODES.length;
+            app.prefs.edit().putInt("cursor_mode", next).apply();
+            mode.setText("Mostrar: " + CursorStyle.MODES[next]);
+            changed.run();
+        });
+        card.addView(mode, Ui.row(this, 12));
+
         final TextView colorName = Ui.text(this, "", 15, Ui.TEXT);
         card.addView(colorName, Ui.row(this, 12));
         LinearLayout colors = null;

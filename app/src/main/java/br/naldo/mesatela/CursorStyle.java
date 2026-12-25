@@ -11,14 +11,16 @@ final class CursorStyle {
             0xFF00E5FF, 0xFF2979FF, 0xFFFFFFFF, 0xFF000000};
     static final String[] COLOR_NAMES = {"Rosa", "Laranja", "Amarelo", "Verde", "Ciano", "Azul", "Branco", "Preto"};
     static final String[] SHAPES = {"Círculo", "Ponto", "Mira"};
+    static final String[] MODES = {"sempre", "some ao desenhar", "desligado"};
     static final int MIN_SIZE = 14, MAX_SIZE = 64;
 
-    final int color, shape, sizeDp;
+    final int color, shape, sizeDp, mode;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     CursorStyle(SharedPreferences p) {
         color = p.getInt("cursor_color", COLORS[0]);
         shape = Math.max(0, Math.min(SHAPES.length - 1, p.getInt("cursor_shape", 0)));
+        mode = Math.max(0, Math.min(MODES.length - 1, p.getInt("cursor_mode", 0)));
         sizeDp = Math.max(MIN_SIZE, Math.min(MAX_SIZE, p.getInt("cursor_size", 32)));
     }
 
@@ -26,6 +28,10 @@ final class CursorStyle {
     static int outline(int c) {
         double light = .299 * Color.red(c) + .587 * Color.green(c) + .114 * Color.blue(c);
         return light > 110 ? 0xFF000000 : 0xFFFFFFFF;
+    }
+
+    boolean shows(boolean penNear, boolean drawing) {
+        return penNear && (mode == 0 || mode == 1 && !drawing);
     }
 
     /** O centro do desenho é sempre a posição exata da caneta. */
