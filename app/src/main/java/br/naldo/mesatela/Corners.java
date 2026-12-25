@@ -21,6 +21,24 @@ final class Corners {
         return new Corners(cx, cy, ax, ay, bx + cx - ax, by + cy - ay);
     }
 
+    Corners turned(int times) {
+        Corners c = this;
+        for (int i = 0; i < times; i++) c = c.turned();
+        return c;
+    }
+
+    /** Para que lado da mesa aponta o topo da tela: 0 cima, 1 esquerda, 2 baixo, 3 direita. */
+    int direction() {
+        Corners c = this;
+        for (int d = 0; d < 4; d++) {
+            if (c.bx - c.ax > Math.abs(c.by - c.ay)) return (4 - d) % 4;
+            c = c.turned();
+        }
+        return 0;
+    }
+
+    Corners withDirection(int d) { return turned((d - direction() + 4) % 4); }
+
     /** Endireita os toques feitos à mão. null se não formarem um retângulo razoável. */
     static Corners fromTaps(GeteventParser.Pen p, int[] a, int[] b, int[] c) {
         double rx = p.maxX - p.minX, ry = p.maxY - p.minY;
@@ -55,17 +73,24 @@ final class Corners {
      */
     float[] toMap(GeteventParser.Pen p, int sw, int sh, boolean keep, float align) {
         double ux = bx - ax, uy = by - ay, vx = cx - ax, vy = cy - ay, det = ux * vy - uy * vx;
+        double[] a = area(p, sw, sh, keep, align);
+        double ox = a[0], oy = a[1], fw = a[2], fh = a[3];
+        double kx = sw / fw, ky = sh / fh;
+        double m0 = vy / det * kx, m1 = -vx / det * kx, m3 = -uy / det * ky, m4 = ux / det * ky;
+        return new float[]{(float) m0, (float) m1, (float) (-(m0 * ax + m1 * ay) - ox * kx),
+                (float) m3, (float) m4, (float) (-(m3 * ax + m4 * ay) - oy * ky), sw, sh};
+    }
+
+    /** Parte da mesa que vira a tela, em frações: {x, y, largura, altura}. */
+    double[] area(GeteventParser.Pen p, int sw, int sh, boolean keep, float align) {
+        double ux = bx - ax, uy = by - ay, vx = cx - ax, vy = cy - ay;
         double vw = length(p, ux, uy), vh = length(p, vx, vy);
         double fw = 1, fh = 1; // fração usada em cada direção
         if (keep) {
             double screen = (double) sw / sh;
             if (vw / vh > screen) fw = vh * screen / vw; else fh = vw / screen / vh;
         }
-        double ox = (1 - fw) * align, oy = (1 - fh) * align;
-        double kx = sw / fw, ky = sh / fh;
-        double m0 = vy / det * kx, m1 = -vx / det * kx, m3 = -uy / det * ky, m4 = ux / det * ky;
-        return new float[]{(float) m0, (float) m1, (float) (-(m0 * ax + m1 * ay) - ox * kx),
-                (float) m3, (float) m4, (float) (-(m3 * ax + m4 * ay) - oy * ky), sw, sh};
+        return new double[]{(1 - fw) * align, (1 - fh) * align, fw, fh};
     }
 
     String save() { return ax + ";" + ay + ";" + bx + ";" + by + ";" + cx + ";" + cy; }

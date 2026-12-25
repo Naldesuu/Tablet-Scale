@@ -18,7 +18,8 @@ O botão **Tablet Scale** das Configurações rápidas liga e desliga a resoluç
 
 ## Corrigir direção e área da caneta
 1. Com a mesa conectada e o Shizuku ligado, toque em **Ligar correção**.
-2. Toque em **Calibrar** e encoste a caneta nos três cantos pedidos.
+2. Escolha a **direção da tela na mesa**. Se a área ficar errada, use **Calibrar pelos cantos**.
+   Em **Cursor** dá para mudar cor, formato e tamanho.
 3. Desenhe em qualquer app. A pressão continua funcionando.
 
 Se algo der errado, desconecte a mesa ou toque em **Desligar** na notificação: ela volta ao modo normal.

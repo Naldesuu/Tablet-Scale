@@ -14,6 +14,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -29,7 +30,9 @@ public class MainActivity extends Activity {
     private LinearLayout confirmBar;
     private boolean busy, filling, penAfterPermission;
     private TextView penText;
-    private Button penButton, calibrateButton, turnButton, ratioButton, alignButton;
+    private Button penButton, calibrateButton, ratioButton, alignButton;
+    private LinearLayout directions;
+    private final DirectionView[] direction = new DirectionView[4];
 
     private final Shizuku.OnBinderReceivedListener binderOn = () -> runOnUiThread(() -> { refresh(); app.scheduleAuto(); });
     private final Shizuku.OnBinderDeadListener binderOff = () -> runOnUiThread(this::refresh);
@@ -128,13 +131,11 @@ public class MainActivity extends Activity {
         penCard.addView(penText, Ui.row(this, 4));
         penButton = Ui.button(this, "", true, v -> penClick());
         penCard.addView(penButton, Ui.row(this, 12));
-        LinearLayout r1 = new LinearLayout(this);
-        calibrateButton = Ui.button(this, "Calibrar", false,
+        directions = directionPicker();
+        penCard.addView(directions, Ui.row(this, 14));
+        calibrateButton = Ui.button(this, "Calibrar pelos cantos", false,
                 v -> startActivity(new Intent(this, CalibrateActivity.class)));
-        turnButton = Ui.button(this, "Girar 90°", false, v -> app.pen.turn());
-        r1.addView(calibrateButton, Ui.cell(this, true));
-        r1.addView(turnButton, Ui.cell(this, false));
-        penCard.addView(r1, Ui.row(this, 8));
+        penCard.addView(calibrateButton, Ui.row(this, 12));
         ratioButton = Ui.button(this, "", false, v -> { app.pen.setKeepRatio(!app.pen.keepsRatio()); refresh(); });
         penCard.addView(ratioButton, Ui.row(this, 8));
         alignButton = Ui.button(this, "", false, v -> { app.pen.setAlign((app.pen.align() + 1) % 3); refresh(); });
@@ -143,6 +144,7 @@ public class MainActivity extends Activity {
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         penCard.addView(message, Ui.row(this, 10));
         col.addView(penCard, Ui.row(this, 12));
+        col.addView(cursorCard(), Ui.row(this, 12));
 
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, "Mudar a resolução", 19, Ui.TEXT));
@@ -218,6 +220,126 @@ public class MainActivity extends Activity {
         tabletW.addTextChangedListener(tw);
         tabletH.addTextChangedListener(tw);
         fillFromTablet();
+    }
+
+    /** Quatro desenhos, em duas linhas: para que lado da mesa fica o topo da tela. */
+    private LinearLayout directionPicker() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Ui.text(this, "Direção da tela na mesa", 16, Ui.TEXT));
+        box.addView(Ui.text(this, "A seta mostra o topo da tela. O retângulo pintado é a parte da mesa que funciona.",
+                13, Ui.DIM));
+        int[] order = {0, 2, 1, 3};
+        String[] names = {"Vertical para cima", "Horizontal esquerda", "Vertical para baixo", "Horizontal direita"};
+        LinearLayout line = null;
+        for (int i = 0; i < 4; i++) {
+            final int d = order[i];
+            if (i % 2 == 0) {
+                line = new LinearLayout(this);
+                box.addView(line, Ui.row(this, 8));
+            }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            direction[d] = new DirectionView(this, d, app.pen.tabletRatio(), app.pen::areaFor);
+            direction[d].setContentDescription(names[d]);
+            direction[d].setOnClickListener(v -> { app.pen.setDirection(d); refresh(); });
+            cell.addView(direction[d], new LinearLayout.LayoutParams(-1, Ui.dp(this, 92)));
+            TextView t = Ui.text(this, names[d], 13, Ui.DIM);
+            t.setGravity(android.view.Gravity.CENTER);
+            cell.addView(t, Ui.row(this, 4));
+            line.addView(cell, Ui.cell(this, i % 2 == 0));
+        }
+        return box;
+    }
+
+    private LinearLayout cursorCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "Cursor", 19, Ui.TEXT));
+        // Metade clara e metade escura, para ver o cursor nos dois fundos.
+        View preview = new View(this) {
+            private final android.graphics.Paint bg = new android.graphics.Paint();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float half = getWidth() / 2f;
+                bg.setColor(0xFFFFFFFF);
+                c.drawRect(0, 0, half, getHeight(), bg);
+                bg.setColor(0xFF000000);
+                c.drawRect(half, 0, getWidth(), getHeight(), bg);
+                CursorStyle s = new CursorStyle(app.prefs);
+                float size = Ui.dp(getContext(), s.sizeDp);
+                s.draw(c, half / 2, getHeight() / 2f, size, false);
+                s.draw(c, half * 1.5f, getHeight() / 2f, size, false);
+            }
+        };
+        card.addView(preview, sized(Ui.row(this, 10), 80));
+        final Runnable changed = () -> { preview.invalidate(); app.pen.restyle(); };
+
+        final TextView colorName = Ui.text(this, "", 15, Ui.TEXT);
+        card.addView(colorName, Ui.row(this, 12));
+        LinearLayout colors = null;
+        final View[] dots = new View[CursorStyle.COLORS.length];
+        final Runnable mark = () -> {
+            int now = new CursorStyle(app.prefs).color;
+            for (int i = 0; i < dots.length; i++) {
+                boolean on = CursorStyle.COLORS[i] == now;
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setCornerRadius(Ui.dp(this, 10));
+                g.setColor(CursorStyle.COLORS[i]);
+                g.setStroke(Ui.dp(this, on ? 4 : 1), on ? Ui.ACCENT : Ui.LINE);
+                dots[i].setBackground(g);
+                dots[i].setSelected(on);
+                if (on) colorName.setText("Cor: " + CursorStyle.COLOR_NAMES[i]);
+            }
+        };
+        for (int i = 0; i < dots.length; i++) {
+            if (i % 4 == 0) {
+                colors = new LinearLayout(this);
+                card.addView(colors, Ui.row(this, 8));
+            }
+            final int color = CursorStyle.COLORS[i];
+            dots[i] = new View(this);
+            dots[i].setContentDescription(CursorStyle.COLOR_NAMES[i]);
+            dots[i].setOnClickListener(v -> {
+                app.prefs.edit().putInt("cursor_color", color).apply();
+                mark.run();
+                changed.run();
+            });
+            LinearLayout.LayoutParams lp = Ui.cell(this, i % 4 == 0);
+            lp.height = Ui.dp(this, 44);
+            colors.addView(dots[i], lp);
+        }
+        mark.run();
+
+        final Button shape = Ui.button(this, "", false, null);
+        shape.setText("Formato: " + CursorStyle.SHAPES[new CursorStyle(app.prefs).shape]);
+        shape.setOnClickListener(v -> {
+            int next = (new CursorStyle(app.prefs).shape + 1) % CursorStyle.SHAPES.length;
+            app.prefs.edit().putInt("cursor_shape", next).apply();
+            shape.setText("Formato: " + CursorStyle.SHAPES[next]);
+            changed.run();
+        });
+        card.addView(shape, Ui.row(this, 12));
+
+        card.addView(Ui.text(this, "Tamanho", 15, Ui.TEXT), Ui.row(this, 12));
+        SeekBar size = new SeekBar(this);
+        size.setContentDescription("Tamanho do cursor");
+        size.setMax(CursorStyle.MAX_SIZE - CursorStyle.MIN_SIZE);
+        size.setProgress(new CursorStyle(app.prefs).sizeDp - CursorStyle.MIN_SIZE);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
+                if (!user) return;
+                app.prefs.edit().putInt("cursor_size", v + CursorStyle.MIN_SIZE).apply();
+                changed.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) {}
+            @Override public void onStopTrackingTouch(SeekBar b) {}
+        });
+        card.addView(size, sized(Ui.row(this, 4), 48));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams sized(LinearLayout.LayoutParams lp, int dp) {
+        lp.height = Ui.dp(this, dp);
+        return lp;
     }
 
     private EditText field(String value, boolean decimal, String label) {
@@ -299,7 +421,7 @@ public class MainActivity extends Activity {
             busy = false;
             if (err != null) say(err);
             else say(android.provider.Settings.canDrawOverlays(this)
-                    ? "Ligada. Se a direção estiver errada, toque em Calibrar."
+                    ? "Ligada. Escolha a direção da tela na mesa."
                     : "Ligada, mas sem cursor. Permita \"Sobrepor a outros apps\" para o Tablet Scale nas "
                             + "configurações do Android e ligue de novo.");
         });
@@ -382,7 +504,12 @@ public class MainActivity extends Activity {
         ratioButton.setText(app.pen.keepsRatio() ? "Área: proporção da tela" : "Área: mesa inteira (estica)");
         alignButton.setText("Posição: " + new String[]{"esquerda ou topo", "centro", "direita ou base"}[app.pen.align()]);
         alignButton.setVisibility(pen && app.pen.keepsRatio() ? View.VISIBLE : View.GONE);
-        for (View v : new View[]{calibrateButton, turnButton, ratioButton})
+        int now = app.pen.direction();
+        for (int i = 0; i < 4; i++) {
+            direction[i].setRatio(app.pen.tabletRatio());
+            direction[i].setChosen(i == now);
+        }
+        for (View v : new View[]{directions, calibrateButton, ratioButton})
             v.setVisibility(pen ? View.VISIBLE : View.GONE);
         accessButton.setEnabled(!busy);
         applyButton.setEnabled(!busy && !testing);

@@ -3,7 +3,6 @@ package br.naldo.mesatela;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.hardware.display.DisplayManager;
@@ -134,7 +133,22 @@ final class PenController {
 
     void setAlign(int a) { app.prefs.edit().putInt("align", a).apply(); push(); }
 
-    void turn() { if (active) setCorners(corners.turned()); }
+    int direction() { return corners == null ? 0 : corners.direction(); }
+
+    void setDirection(int d) { if (active) setCorners(corners.withDirection(d)); }
+
+    /** Largura dividida pela altura da mesa, na posição normal dela. */
+    double tabletRatio() {
+        return pen == null ? 1.6 : Math.max(.3, Math.min(3.4, pen.lengthX() / pen.lengthY()));
+    }
+
+    /** Área que seria usada em cada direção, para o desenho das opções. */
+    double[] areaFor(int d) {
+        if (pen == null) return new double[]{0, 0, 1, 1};
+        Point p = new Point();
+        dm.getDisplay(0).getRealSize(p);
+        return corners.withDirection(d).area(pen, p.x, p.y, keepsRatio(), align() / 2f);
+    }
 
     void setCorners(Corners c) {
         corners = c;
@@ -164,22 +178,20 @@ final class PenController {
         catch (RuntimeException e) { cursor = null; }
     }
 
+    /** Aplica na hora a aparência escolhida. */
+    void restyle() { if (cursor != null) cursor.restyle(); }
+
     private final class Cursor extends View {
         final WindowManager.LayoutParams lp;
-        private final int size;
-        private final Paint dark = new Paint(Paint.ANTI_ALIAS_FLAG), light = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private CursorStyle style;
+        private int size;
         private float x, y;
         private boolean down, queued;
 
         Cursor(Context c) {
             super(c);
-            size = Ui.dp(c, 22);
-            dark.setStyle(Paint.Style.STROKE);
-            dark.setColor(0xFF000000);
-            dark.setStrokeWidth(Ui.dp(c, 3));
-            light.setStyle(Paint.Style.STROKE);
-            light.setColor(0xFFFFFFFF);
-            light.setStrokeWidth(Ui.dp(c, 1.5f));
+            style = new CursorStyle(app.prefs);
+            size = Ui.dp(c, style.sizeDp);
             lp = new WindowManager.LayoutParams(size, size,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -188,11 +200,20 @@ final class PenController {
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
-            lp.alpha = .75f; // acima de 0,8 o Android 12+ bloqueia toques por baixo
+            // Acima de 0,8 o Android 12 ou mais novo bloqueia toques por baixo.
+            lp.alpha = Build.VERSION.SDK_INT >= 31 ? .79f : 1;
             lp.windowAnimations = 0;
             if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             setVisibility(INVISIBLE);
+        }
+
+        void restyle() {
+            style = new CursorStyle(app.prefs);
+            size = Ui.dp(getContext(), style.sizeDp);
+            lp.width = lp.height = size;
+            place.run();
+            invalidate();
         }
 
         private final Runnable place = new Runnable() {
@@ -215,9 +236,7 @@ final class PenController {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float m = size / 2f, r = size * (down ? .16f : .34f);
-            c.drawCircle(m, m, r, dark);
-            c.drawCircle(m, m, r, light);
+            style.draw(c, getWidth() / 2f, getHeight() / 2f, getWidth(), down);
         }
     }
 }
