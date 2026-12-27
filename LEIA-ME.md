@@ -25,6 +25,12 @@ O botão **Tablet Scale** das Configurações rápidas liga e desliga a resoluç
 
 Se algo der errado, desconecte a mesa ou toque em **Desligar** na notificação: ela volta ao modo normal.
 
+## Botões da mesa e da caneta
+1. Com a correção ligada, abra **Configurar botões** e aperte cada um.
+2. Escolha o que ele faz: zoom, girar, mover, desfazer, refazer.
+
+Para girar e dar zoom com uma mão: escolha **Segurar e arrastar: girar e zoom** no botão da caneta.
+
 ## Emergência
 - Volume para baixo durante o teste desfaz a troca.
 - Pelo PC: `adb shell wm size reset` e `adb shell wm density reset`.

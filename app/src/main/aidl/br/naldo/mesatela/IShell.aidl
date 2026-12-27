@@ -10,4 +10,6 @@ interface IShell {
     void penMap(in float[] map) = 3;
     void penCalibrate(boolean on) = 4;
     void penClose() = 5;
+    /** "id=ação;id=ação". Detectando, os botões só são avisados, sem agir. */
+    void penButtons(String map, boolean detecting) = 6;
 }

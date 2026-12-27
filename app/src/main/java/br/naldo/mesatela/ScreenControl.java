@@ -153,7 +153,7 @@ final class ScreenControl {
             try {
                 Shizuku.bindUserService(new Shizuku.UserServiceArgs(
                         new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
-                        .daemon(false).processNameSuffix("shell").debuggable(false).version(11), connection);
+                        .daemon(false).processNameSuffix("shell").debuggable(false).version(14), connection);
             } catch (Throwable t) {
                 failed[0] = String.valueOf(t.getMessage());
                 w.countDown();
@@ -206,7 +206,7 @@ final class ScreenControl {
     }
 
     /** Dispositivos de entrada como o kernel os vê. */
-    String rawInputInfo() throws ScreenException { return sh("getevent", "-lp"); }
+    String rawInputInfo() throws ScreenException { return sh("getevent", "-lip"); }
 
     /** Usa o Shizuku uma vez para o app não precisar mais dele. */
     void grantPermanentAccess() throws ScreenException {

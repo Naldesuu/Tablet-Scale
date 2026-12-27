@@ -3,7 +3,7 @@ package br.naldo.mesatela;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Lê a saída de "getevent -lp" sem depender de nada do Android. */
+/** Lê a saída de "getevent -lip" sem depender de nada do Android. */
 final class GeteventParser {
     private GeteventParser() {}
 
@@ -51,6 +51,35 @@ final class GeteventParser {
             bestScore = score;
         }
         return best;
+    }
+
+    private static final Pattern VENDOR = Pattern.compile("(?m)^\\s*vendor\\s+([0-9a-fA-F]{4})\\s*$");
+    private static final Pattern PRODUCT = Pattern.compile("(?m)^\\s*product\\s+([0-9a-fA-F]{4})\\s*$");
+
+    private static String find(Pattern p, String s) {
+        Matcher m = p.matcher(s);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** As outras entradas da mesma mesa, por onde chegam os botões e a roda. */
+    static java.util.List<String> padPaths(String out, Pen pen) {
+        java.util.List<String> r = new java.util.ArrayList<>();
+        String vendor = "", product = "";
+        String[] blocks = out.split("add device");
+        for (String b : blocks) if (find(PATH, b).equals(pen.path)) {
+            vendor = find(VENDOR, b);
+            product = find(PRODUCT, b);
+        }
+        if (vendor.isEmpty() || vendor.equals("0000")) return r;
+        for (String b : blocks) {
+            String path = find(PATH, b);
+            if (path.isEmpty() || path.equals(pen.path) || r.contains(path)) continue;
+            if (!find(VENDOR, b).equals(vendor) || !find(PRODUCT, b).equals(product)) continue;
+            // Mesas que também aceitam dedo têm uma tela de toque própria, que deve continuar livre.
+            if (b.contains("ABS_MT_POSITION") || !b.contains("KEY (0001)") && !b.contains("REL (0002)")) continue;
+            r.add(path);
+        }
+        return r;
     }
 
     /** {largura, altura, 1 se em mm ou 0 se só proporção}, ou null se não houver caneta. */

@@ -8,6 +8,8 @@ final class PenEngine {
     interface Sink { void motion(int action, int rawX, int rawY, float pressure, boolean eraser, int buttons); }
 
     private final Sink sink;
+    /** Botões laterais com função própria, que os apps não devem ver. */
+    int hiddenButtons;
     private final int minP, maxP;
     private final boolean hasTouchKey;
 
@@ -80,6 +82,6 @@ final class PenEngine {
         float pr = maxP > minP ? (float) (p - minP) / (maxP - minP) : 1;
         pr = action == DOWN || action == MOVE ? Math.max(.005f, Math.min(1, pr)) : 0;
         // BUTTON_STYLUS_PRIMARY = 32, BUTTON_STYLUS_SECONDARY = 64
-        sink.motion(action, x, y, pr, rubber, (side1 ? 32 : 0) | (side2 ? 64 : 0));
+        sink.motion(action, x, y, pr, rubber, ((side1 ? 32 : 0) | (side2 ? 64 : 0)) & ~hiddenButtons);
     }
 }

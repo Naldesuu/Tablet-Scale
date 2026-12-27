@@ -144,7 +144,7 @@ public class TestActivity extends Activity {
     private void copy() {
         App app = (App) getApplication();
         Point p = app.screen.physical(), c = app.screen.current();
-        StringBuilder s = new StringBuilder("Tablet Scale 2.2, correção " + (((App) getApplication()).pen.active ? "ligada" : "desligada") + "\n");
+        StringBuilder s = new StringBuilder("Tablet Scale 2.3, correção " + (((App) getApplication()).pen.active ? "ligada" : "desligada") + "\n");
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append('\n');
         s.append("Painel ").append(p.x).append('x').append(p.y)
@@ -154,6 +154,7 @@ public class TestActivity extends Activity {
         s.append(measured ? "Alcance " + reach.toShortString() : "Sem medição").append('\n');
         s.append("Usado: ").append(device).append(", ").append(tool).append(", fonte 0x")
                 .append(Integer.toHexString(source)).append(", pressão máx ").append(maxPressure).append('\n');
+        s.append("Botões: ").append(app.pen.buttons()).append('\n');
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
             if (d == null || d.isVirtual() || (d.getSources() & InputDevice.SOURCE_CLASS_POINTER) == 0) continue;

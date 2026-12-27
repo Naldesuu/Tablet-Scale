@@ -49,6 +49,12 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode"
             android:exported="false" />
 
+        <activity
+            android:name=".ButtonsActivity"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode"
+            android:exported="false" />
+
         <service
             android:name=".PenService"
             android:exported="false"

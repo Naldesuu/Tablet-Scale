@@ -9,6 +9,8 @@ final class PenGate implements PenEngine.Sink {
     volatile boolean calibrating;
     /** Antes de receber o mapa nada pode sair, nem ser contado como enviado. */
     volatile boolean ready;
+    /** Um botão está mexendo na tela de desenho: a caneta não pode riscar. */
+    boolean blocked;
     private boolean down, hover, tapping;
     private int tapX, tapY;
 
@@ -26,6 +28,12 @@ final class PenGate implements PenEngine.Sink {
         }
         tapping = false;
         if (!ready) return;
+        if (blocked) {
+            if (down) out.motion(PenEngine.CANCEL, x, y, 0, eraser, 0);
+            else if (hover) out.motion(PenEngine.HOVER_EXIT, x, y, 0, eraser, 0);
+            down = hover = false;
+            return;
+        }
         switch (a) {
             case PenEngine.DOWN: down = true; hover = false; break;
             case PenEngine.MOVE: if (!down) return; break;

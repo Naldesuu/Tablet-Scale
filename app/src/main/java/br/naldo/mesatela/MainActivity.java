@@ -33,7 +33,8 @@ public class MainActivity extends Activity {
     private Button penButton, calibrateButton, ratioButton, sideLeft, sideRight;
     private TabletView tablet;
     private TextView areaSize, areaPercent, areaWarning;
-    private View areaCard, directionCard;
+    private View areaCard, directionCard, buttonsCard;
+    private TextView buttonsText;
     private LinearLayout sides;
     private Switch autoSwitch;
     private ScrollView scroll;
@@ -159,6 +160,7 @@ public class MainActivity extends Activity {
         col.addView(penCard, Ui.row(this, 12));
         areaCard = buildAreaCard();
         directionCard = buildDirectionCard();
+        buttonsCard = buildButtonsCard();
         Configuration conf = getResources().getConfiguration();
         if (conf.screenWidthDp >= 560 && conf.screenWidthDp > conf.screenHeightDp) {
             // Celular deitado: lado a lado.
@@ -171,6 +173,7 @@ public class MainActivity extends Activity {
             col.addView(areaCard, Ui.row(this, 12));
             col.addView(directionCard, Ui.row(this, 12));
         }
+        col.addView(buttonsCard, Ui.row(this, 12));
         col.addView(cursorCard(), Ui.row(this, 12));
 
         LinearLayout card = Ui.card(this);
@@ -311,6 +314,24 @@ public class MainActivity extends Activity {
         card.addView(Ui.text(this, "Mostra a área por cima dos outros apps. A caneta passa por ela.", 13, Ui.DIM));
         card.addView(corner, Ui.row(this, 8));
         return card;
+    }
+
+    private View buildButtonsCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "Botões da mesa", 19, Ui.TEXT));
+        buttonsText = Ui.text(this, "", 14, Ui.DIM);
+        card.addView(buttonsText, Ui.row(this, 4));
+        card.addView(Ui.button(this, "Configurar botões", false,
+                v -> startActivity(new Intent(this, ButtonsActivity.class))), Ui.row(this, 10));
+        return card;
+    }
+
+    private void refreshButtons() {
+        StringBuilder s = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : app.pen.buttons().entrySet())
+            if (e.getValue() != Actions.DEFAULT) s.append(s.length() > 0 ? "\n" : "")
+                    .append(Buttons.name(e.getKey())).append(": ").append(Actions.NAMES[e.getValue()]);
+        buttonsText.setText(s.length() > 0 ? s : "Use os botões da mesa e da caneta para dar zoom, girar, mover e desfazer.");
     }
 
     private interface Toggled { void to(boolean on); }
@@ -764,7 +785,8 @@ public class MainActivity extends Activity {
         ratioButton.setText(app.pen.keepsRatio() ? "Área: proporção da tela" : "Área: mesa inteira (estica)");
         areaCard.setVisibility(pen ? View.VISIBLE : View.GONE);
         directionCard.setVisibility(pen ? View.VISIBLE : View.GONE);
-        if (pen) refreshArea();
+        buttonsCard.setVisibility(pen ? View.VISIBLE : View.GONE);
+        if (pen) { refreshArea(); refreshButtons(); }
         accessButton.setEnabled(!busy);
         applyButton.setEnabled(!busy && !testing);
         resetButton.setEnabled(!busy);

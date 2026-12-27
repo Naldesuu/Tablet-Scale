@@ -32,6 +32,9 @@ final class PenController {
     private int cursorTries;
     boolean active, starting;
     Tap onTap;
+    interface ButtonSeen { void at(String id, boolean down); }
+    /** Enquanto houver quem escute, os botões só são reconhecidos, sem agir. */
+    ButtonSeen onButton;
     Runnable onStop;
 
     PenController(App app) {
@@ -86,6 +89,7 @@ final class PenController {
                 active = true;
                 app.prefs.edit().putBoolean("pen_on", true).apply();
                 push();
+                sendButtons();
                 cursorTries = 5;
                 showCursor();
                 updateMini();
@@ -139,6 +143,14 @@ final class PenController {
             }
             @Override public void onTap(int x, int y) {
                 app.main.post(() -> { if (id == session && onTap != null) onTap.at(x, y); });
+            }
+            @Override public void onButton(String b, boolean down) {
+                app.main.post(() -> {
+                    if (id != session || onButton == null) return;
+                    java.util.Map<String, Integer> all = buttons();
+                    if (!all.containsKey(b)) { all.put(b, Actions.DEFAULT); saveButtons(all); }
+                    onButton.at(b, down);
+                });
             }
             @Override public void onStopped(String reason) {
                 app.main.post(() -> {
@@ -301,6 +313,49 @@ final class PenController {
         if (!active || shell == null) return;
         Point p = screen();
         try { shell.penMap(base.turned(direction()).toMap(pen, p.x, p.y, keepsRatio(), align())); }
+        catch (android.os.RemoteException ignored) { }
+    }
+
+    // ---------- botões ----------
+
+    private String buttonsKey() { return "buttons_" + name(); }
+
+    /** Botões conhecidos desta mesa, na ordem em que apareceram, com a ação de cada um. */
+    java.util.Map<String, Integer> buttons() {
+        java.util.Map<String, Integer> all = new java.util.LinkedHashMap<>();
+        for (String part : app.prefs.getString(buttonsKey(), "").split(";")) {
+            int eq = part.lastIndexOf('=');
+            if (eq <= 0) continue;
+            try {
+                int a = Integer.parseInt(part.substring(eq + 1));
+                all.put(part.substring(0, eq), a >= 0 && a < Actions.NAMES.length ? a : Actions.DEFAULT);
+            } catch (NumberFormatException ignored) { }
+        }
+        return all;
+    }
+
+    private void saveButtons(java.util.Map<String, Integer> all) {
+        StringBuilder s = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : all.entrySet())
+            s.append(e.getKey()).append('=').append(e.getValue()).append(';');
+        app.prefs.edit().putString(buttonsKey(), s.toString()).apply();
+    }
+
+    void setButton(String id, int action) {
+        java.util.Map<String, Integer> all = buttons();
+        all.put(id, action);
+        saveButtons(all);
+        sendButtons();
+    }
+
+    void forgetButtons() {
+        app.prefs.edit().remove(buttonsKey()).apply();
+        sendButtons();
+    }
+
+    void sendButtons() {
+        if (!active || shell == null) return;
+        try { shell.penButtons(app.prefs.getString(buttonsKey(), ""), onButton != null); }
         catch (android.os.RemoteException ignored) { }
     }
 
