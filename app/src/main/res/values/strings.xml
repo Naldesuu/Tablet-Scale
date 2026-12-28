@@ -1,1 +1,4 @@
-<resources><string name="app_name">Tablet Scale</string></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_desc">Simula toques na tela nas posições definidas para cada botão do gamepad.</string>
+</resources>
