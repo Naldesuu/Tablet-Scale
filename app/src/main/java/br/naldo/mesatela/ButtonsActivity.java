@@ -45,7 +45,8 @@ public class ButtonsActivity extends Activity {
         col.addView(list, Ui.row(this, 8));
 
         col.addView(Ui.text(this, "Em \"Segurar e arrastar\", segure o botão, encoste a caneta e arraste. "
-                + "Enquanto isso ela não risca. Levante e encoste de novo para continuar o movimento.", 14, Ui.DIM), Ui.row(this, 20));
+                + "Enquanto isso ela não risca. Levante e encoste de novo para continuar o movimento. "
+                + "No \"só zoom\", arraste para a direita para aproximar e para a esquerda para afastar.", 14, Ui.DIM), Ui.row(this, 20));
         android.widget.Switch air = new android.widget.Switch(this);
         air.setText("Arrastar também com a caneta no ar");
         air.setTextSize(15);

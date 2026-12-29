@@ -153,7 +153,7 @@ final class ScreenControl {
             try {
                 Shizuku.bindUserService(new Shizuku.UserServiceArgs(
                         new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
-                        .daemon(false).processNameSuffix("shell").debuggable(false).version(16), connection);
+                        .daemon(false).processNameSuffix("shell").debuggable(false).version(17), connection);
             } catch (Throwable t) {
                 failed[0] = String.valueOf(t.getMessage());
                 w.countDown();

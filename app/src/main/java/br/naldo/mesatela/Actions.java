@@ -10,7 +10,7 @@ final class Actions {
         "Padrão da mesa",
         "Aumentar o zoom", "Diminuir o zoom", "Girar para a esquerda", "Girar para a direita",
         "Segurar e arrastar: girar e zoom", "Segurar e arrastar: só girar",
-        "Segurar e arrastar: só zoom", "Segurar e arrastar: mover a tela",
+        "Segurar e arrastar: só zoom (para os lados)", "Segurar e arrastar: mover a tela",
         "Desfazer (toque de 2 dedos)", "Refazer (toque de 3 dedos)",
         "Desfazer (Ctrl+Z)", "Refazer (Ctrl+Shift+Z)", "Voltar do Android", "Não fazer nada"};
 
@@ -101,7 +101,7 @@ final class Actions {
         if (!penSeen) { penSeen = true; px = x; py = y; return; }
         double dx = x - px, dy = y - py, side = Math.min(w, h);
         if (action == DRAG_MOVE) fingers.move(dx, dy, 0, 0, now);
-        else if (action == DRAG_ZOOM) fingers.move(0, 0, 0, -dy / (side * .4), now);
+        else if (action == DRAG_ZOOM) fingers.move(0, 0, 0, dx / (side * .4), now); // direita amplia
         else {
             // A caneta puxa a tela em volta do centro, como se fosse um dos dedos.
             double ax = px - w / 2, ay = py - h / 2, bx = x - w / 2, by = y - h / 2;

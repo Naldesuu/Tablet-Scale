@@ -75,6 +75,8 @@ final class PenReader implements PenEngine.Sink {
     private int keyMeta;
     private long fingersDown;
     private float penX, penY;
+    /** Sem travar na borda da tela: ao arrastar, a mesa inteira vale, até a parte que não desenha. */
+    private float freeX, freeY;
     private int rawX, rawY;
     private boolean penNear, penTouching;
     private long downTime, lastCursor;
@@ -318,7 +320,7 @@ final class PenReader implements PenEngine.Sink {
         gate.blocked = true;
         if (penNear) gate.motion(PenEngine.HOVER_MOVE, rawX, rawY, 0, false, 0);
         actions.press(id, a.action, id.startsWith("r"), now);
-        actions.pen(penX, penY, penNear, penTouching, now);
+        actions.pen(freeX, freeY, penNear, penTouching, now);
         actions.tick(now);
     }
 
@@ -392,12 +394,14 @@ final class PenReader implements PenEngine.Sink {
         penNear = action != PenEngine.HOVER_EXIT && action != PenEngine.CANCEL;
         penTouching = action == PenEngine.DOWN || action == PenEngine.MOVE;
         if (m != null) {
-            penX = clamp(m[0] * rx + m[1] * ry + m[2], m[6] - 1);
-            penY = clamp(m[3] * rx + m[4] * ry + m[5], m[7] - 1);
+            freeX = m[0] * rx + m[1] * ry + m[2];
+            freeY = m[3] * rx + m[4] * ry + m[5];
+            penX = clamp(freeX, m[6] - 1);
+            penY = clamp(freeY, m[7] - 1);
         }
         if (gate.blocked && m != null && !gate.calibrating) {
             long now = SystemClock.uptimeMillis();
-            actions.pen(penX, penY, penNear, penTouching, now);
+            actions.pen(freeX, freeY, penNear, penTouching, now);
             showCursor(penX, penY, penNear, false, action == PenEngine.MOVE || action == PenEngine.HOVER_MOVE, now);
         }
         gate.motion(action, rx, ry, pressure, eraser, side);
