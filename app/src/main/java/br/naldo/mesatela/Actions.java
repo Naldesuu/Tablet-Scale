@@ -26,6 +26,8 @@ final class Actions {
     private double todoTurn, todoZoom;
     private int taps, tapFingers;
     private boolean penSeen;
+    /** Se arrastar também vale com a caneta no ar. */
+    boolean inAir;
     private double px, py;
 
     Actions(Fingers f) { fingers = f; }
@@ -87,9 +89,15 @@ final class Actions {
         still = now;
     }
 
-    /** Posição da caneta na tela, encostada ou no ar. */
-    void pen(double x, double y, long now) {
+    /** Posição da caneta na tela. near: perto da mesa; touching: encostada. */
+    void pen(double x, double y, boolean near, boolean touching, long now) {
         if (!dragging()) return;
+        if (!(touching || inAir && near)) {
+            // Levantou: para aqui. O próximo toque começa de onde encostar, sem pular.
+            if (penSeen) fingers.end(now);
+            penSeen = false;
+            return;
+        }
         if (!penSeen) { penSeen = true; px = x; py = y; return; }
         double dx = x - px, dy = y - py, side = Math.min(w, h);
         if (action == DRAG_MOVE) fingers.move(dx, dy, 0, 0, now);

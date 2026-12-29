@@ -28,6 +28,8 @@ import java.util.Map;
  * Se este processo morrer, o Linux solta a mesa sozinho e ela volta a funcionar como antes.
  */
 final class PenReader implements PenEngine.Sink {
+    /** Item do mapa de botões que liga o arrastar com a caneta no ar. */
+    static final String AIR = "air=";
     private static final int EVIOCGRAB = 0x40044590;
 
     private final GeteventParser.Pen pen;
@@ -49,7 +51,7 @@ final class PenReader implements PenEngine.Sink {
     // ---- botões: tudo abaixo só é usado na thread de leitura, menos "wanted" ----
     private static final class Config {
         final Map<String, Choice> actions = new HashMap<>();
-        boolean detecting;
+        boolean detecting, inAir;
         boolean on() { return detecting || !actions.isEmpty(); }
         /** Os botões da caneta chegam junto com ela; só os outros exigem as entradas extras. */
         boolean needsPads() {
@@ -74,7 +76,7 @@ final class PenReader implements PenEngine.Sink {
     private long fingersDown;
     private float penX, penY;
     private int rawX, rawY;
-    private boolean penNear;
+    private boolean penNear, penTouching;
     private long downTime, lastCursor;
     private int checks = 20;
     private float lastX = -1, lastY = -1;
@@ -161,6 +163,7 @@ final class PenReader implements PenEngine.Sink {
         for (String part : map.split(";")) {
             int eq = part.lastIndexOf('=');
             if (eq <= 0) continue;
+            if (part.startsWith(AIR)) { c.inAir = true; continue; }
             Choice a = Choice.parse(part.substring(eq + 1));
             if (!a.isDefault()) c.actions.put(part.substring(0, eq), a);
         }
@@ -250,6 +253,7 @@ final class PenReader implements PenEngine.Sink {
             gate.blocked = false;
         }
         config = next;
+        actions.inAir = next.inAir;
         int hide = 0;
         for (int i = 0; i < 2; i++)
             if (next.detecting || next.actions.containsKey("k" + (0x14b + i))) hide |= 32 << i;
@@ -314,7 +318,7 @@ final class PenReader implements PenEngine.Sink {
         gate.blocked = true;
         if (penNear) gate.motion(PenEngine.HOVER_MOVE, rawX, rawY, 0, false, 0);
         actions.press(id, a.action, id.startsWith("r"), now);
-        if (penNear) actions.pen(penX, penY, now);
+        actions.pen(penX, penY, penNear, penTouching, now);
         actions.tick(now);
     }
 
@@ -386,13 +390,14 @@ final class PenReader implements PenEngine.Sink {
         rawX = rx;
         rawY = ry;
         penNear = action != PenEngine.HOVER_EXIT && action != PenEngine.CANCEL;
+        penTouching = action == PenEngine.DOWN || action == PenEngine.MOVE;
         if (m != null) {
             penX = clamp(m[0] * rx + m[1] * ry + m[2], m[6] - 1);
             penY = clamp(m[3] * rx + m[4] * ry + m[5], m[7] - 1);
         }
         if (gate.blocked && m != null && !gate.calibrating) {
             long now = SystemClock.uptimeMillis();
-            if (penNear) actions.pen(penX, penY, now);
+            actions.pen(penX, penY, penNear, penTouching, now);
             showCursor(penX, penY, penNear, false, action == PenEngine.MOVE || action == PenEngine.HOVER_MOVE, now);
         }
         gate.motion(action, rx, ry, pressure, eraser, side);

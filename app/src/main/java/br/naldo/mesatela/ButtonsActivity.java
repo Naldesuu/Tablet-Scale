@@ -44,8 +44,16 @@ public class ButtonsActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, Ui.row(this, 8));
 
-        col.addView(Ui.text(this, "Em \"Segurar e arrastar\", segure o botão e mova a caneta, encostada ou no ar. "
-                + "Enquanto isso ela não risca.", 14, Ui.DIM), Ui.row(this, 20));
+        col.addView(Ui.text(this, "Em \"Segurar e arrastar\", segure o botão, encoste a caneta e arraste. "
+                + "Enquanto isso ela não risca. Levante e encoste de novo para continuar o movimento.", 14, Ui.DIM), Ui.row(this, 20));
+        android.widget.Switch air = new android.widget.Switch(this);
+        air.setText("Arrastar também com a caneta no ar");
+        air.setTextSize(15);
+        air.setTextColor(Ui.TEXT);
+        air.setMinHeight(Ui.dp(this, 48));
+        air.setChecked(app.pen.dragsInAir());
+        air.setOnCheckedChangeListener((v, on) -> app.pen.setDragsInAir(on));
+        col.addView(air, Ui.row(this, 8));
         col.addView(Ui.button(this, "Pronto", true, v -> finish()), Ui.row(this, 16));
         col.addView(Ui.button(this, "Esquecer todos os botões", false, v -> {
             app.pen.forgetButtons();

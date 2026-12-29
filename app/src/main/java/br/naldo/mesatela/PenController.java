@@ -350,9 +350,17 @@ final class PenController {
         sendButtons();
     }
 
+    boolean dragsInAir() { return app.prefs.getBoolean("drag_air", false); }
+
+    void setDragsInAir(boolean on) {
+        app.prefs.edit().putBoolean("drag_air", on).apply();
+        sendButtons();
+    }
+
     void sendButtons() {
         if (!active || shell == null) return;
-        try { shell.penButtons(app.prefs.getString(buttonsKey(), ""), onButton != null); }
+        try { shell.penButtons(app.prefs.getString(buttonsKey(), "") + (dragsInAir() ? PenReader.AIR + "1" : ""),
+                onButton != null); }
         catch (android.os.RemoteException ignored) { }
     }
 
